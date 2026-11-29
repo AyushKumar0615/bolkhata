@@ -1,7 +1,6 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
 import { useLedger, ledger } from './hooks/useLedger.js'
 import { toPaise, formatPaise, MoneyError } from './data/money.js'
-import { TXN_TYPES } from './data/repository.js'
 import { uuid } from './data/ids.js'
 import { isSupported as dbSupported } from './data/db.js'
 import { isLockSet } from './data/lock.js'
@@ -13,25 +12,25 @@ import {
   t, readBackEntry, spokenBalance, spokenTotal, spokenSaved, spokenNotUnderstood
 } from './lib/i18n.js'
 
-import TabBar from './components/TabBar.jsx'
+import { BottomNav, Sidebar } from './components/Navigation.jsx'
+import { SuccessPop } from './components/ui.jsx'
 import ConfirmSheet from './components/ConfirmSheet.jsx'
 import ManualSheet from './components/ManualSheet.jsx'
 import CustomerSheet from './components/CustomerSheet.jsx'
 import Onboarding from './components/Onboarding.jsx'
 import LockScreen from './components/LockScreen.jsx'
+import DashboardScreen from './screens/DashboardScreen.jsx'
 import VoiceScreen from './screens/VoiceScreen.jsx'
 import CustomersScreen from './screens/CustomersScreen.jsx'
 import ActivityScreen from './screens/ActivityScreen.jsx'
 import RemindersScreen from './screens/RemindersScreen.jsx'
-import SettingsScreen from './screens/SettingsScreen.jsx'
-import { Settings as SettingsIcon, Back } from './components/icons.jsx'
+import SettingsScreen, { getVoicePrefs } from './screens/SettingsScreen.jsx'
+import { Settings as SettingsIcon, Back, Check } from './components/icons.jsx'
 
 export default function App () {
   const [boot, setBoot] = useState({ state: 'loading', error: null, legacy: null })
   const [needsUnlock, setNeedsUnlock] = useState(false)
   useLedger()
-
-  /* ---------------- boot ---------------- */
 
   useEffect(() => {
     let cancelled = false
@@ -70,7 +69,7 @@ export default function App () {
   if (boot.state === 'unsupported' || boot.state === 'error') {
     return (
       <div className="boot" style={{ padding: 32, textAlign: 'center' }}>
-        <strong style={{ color: 'var(--owed)', fontSize: 16 }}>Khata nahi khul paaya</strong>
+        <strong style={{ color: 'var(--debt)', fontSize: 16 }}>Khata nahi khul paaya</strong>
         <p style={{ maxWidth: 320, lineHeight: 1.6 }}>{boot.error}</p>
         <p style={{ fontSize: 12.5 }}>
           Private/incognito window me IndexedDB band ho sakta hai. Normal window
@@ -89,13 +88,21 @@ export default function App () {
 }
 
 /* ------------------------------------------------------------------ *
- * Main shell — everything below here assumes a loaded, unlocked ledger
+ * Shell — everything below assumes a loaded, unlocked ledger
  * ------------------------------------------------------------------ */
+
+const VIEW_TITLES = {
+  dashboard: 'Home',
+  voice: 'Bolें',
+  customers: 'Khata',
+  activity: 'Hisaab',
+  reminders: 'Yaad dilana',
+  settings: 'Settings'
+}
 
 function Shell () {
   useLedger()
-  const [tab, setTab] = useState('voice')
-  const [settingsOpen, setSettingsOpen] = useState(false)
+  const [view, setView] = useState('dashboard')
 
   const [phase, setPhase] = useState('idle')
   const [transcript, setTranscript] = useState('')
@@ -104,6 +111,7 @@ function Shell () {
   const [answer, setAnswer] = useState(null)
   const [drafts, setDrafts] = useState([])
   const [saveError, setSaveError] = useState(null)
+  const [celebrate, setCelebrate] = useState(false)
 
   const [manual, setManual] = useState(null)
   const [openCustomerId, setOpenCustomerId] = useState(null)
@@ -112,19 +120,26 @@ function Shell () {
   const micSession = useRef(null)
   const confirmSession = useRef(null)
   const toastTimer = useRef(null)
+  const celebrateTimer = useRef(null)
 
   const lang = ledger.shop?.lang || 'hi-IN'
   const customers = useMemo(() => ledger.withBalances(), [ledger.version])
-  const summary = useMemo(() => {
-    const s = ledger.daySummary()
-    return {
-      ...s,
-      owingCount: customers.filter((c) => c.balancePaise > 0).length,
-      customerCount: customers.length
-    }
-  }, [ledger.version, customers])
   const overdue = useMemo(() => ledger.overdue(7), [ledger.version])
-  const recent = useMemo(() => ledger.recentTransactions(5), [ledger.version])
+  const recent = useMemo(() => ledger.recentTransactions(6), [ledger.version])
+  const series = useMemo(() => ledger.dailySeries(14), [ledger.version])
+
+  const summary = useMemo(() => {
+    const day = ledger.daySummary()
+    const month = ledger.collectionStats(30)
+    return {
+      ...day,
+      transactionCount: ledger.transactions.length,
+      given30Paise: month.givenPaise,
+      collected30Paise: month.collectedPaise,
+      rate30: month.rate,
+      activeCustomers: month.activeCustomers
+    }
+  }, [ledger.version])
 
   const showToast = useCallback((message, action = null, tone = '') => {
     clearTimeout(toastTimer.current)
@@ -134,6 +149,7 @@ function Shell () {
 
   useEffect(() => () => {
     clearTimeout(toastTimer.current)
+    clearTimeout(celebrateTimer.current)
     micSession.current?.abort()
     confirmSession.current?.abort()
     stopSpeaking()
@@ -163,7 +179,6 @@ function Shell () {
           customerId,
           type: d.chosenType,
           amountPaise: d.chosenAmountPaise,
-          // Generated once per draft, so a retry writes nothing new.
           idempotencyKey: d.idempotencyKey,
           source: d.source || 'voice',
           transcript: d.clause || ''
@@ -171,7 +186,7 @@ function Shell () {
         if (!duplicate) written.push(transaction)
       }
     } catch (err) {
-      // Persisting failed, so nothing goes into memory and the owner is told.
+      // Persisting failed, so memory stays untouched and the owner is told.
       setSaveError(err.message || 'Save nahi hua. Phir se koshish kijiye.')
       setPhase('confirm')
       return
@@ -181,7 +196,14 @@ function Shell () {
     setTranscript('')
     setInterim('')
     setPhase('saved')
-    speak(spokenSaved(lang), { lang })
+
+    if (written.length > 0) {
+      setCelebrate(true)
+      clearTimeout(celebrateTimer.current)
+      celebrateTimer.current = setTimeout(() => setCelebrate(false), 900)
+    }
+
+    if (getVoicePrefs().readBack) speak(spokenSaved(lang), { lang })
 
     if (written.length === 0) {
       showToast('Yeh entry pehle se likhi hui thi')
@@ -201,7 +223,8 @@ function Shell () {
               showToast(err.message || 'Wapas nahi liya ja saka', null, 'danger')
             }
           }
-        }
+        },
+        'good'
       )
     }
 
@@ -234,6 +257,7 @@ function Shell () {
   /* ---------------- understanding ---------------- */
 
   const handleUtterance = useCallback((text) => {
+    setView('voice')
     setTranscript(text)
     setInterim('')
     setPhase('thinking')
@@ -312,8 +336,8 @@ function Shell () {
       const amountPaise = e.amountPaise ?? Math.round(rupees * 100)
       const needs = [...e.needs]
 
-      // Warn when an identical entry went in moments ago — an accidental
-      // second confirm looks exactly like a real second sale.
+      // An identical entry moments ago looks exactly like an accidental
+      // second confirm, so flag it — but never block it.
       if (e.customerId) {
         const similar = ledger.findRecentSimilar({
           customerId: e.customerId, type: e.type, amountPaise
@@ -347,12 +371,16 @@ function Shell () {
       .join(' ')
 
     const needsAttention = prepared.some((d) => d.needs.length > 0)
+    const prefs = getVoicePrefs()
 
-    speak(sentence, { lang }).then(() => {
+    const afterReadBack = () => {
       // Hands-free confirmation only when nothing is flagged. If a name is
       // ambiguous or an entry looks duplicated, the owner should look.
-      if (!needsAttention && sttSupported) startConfirmListening(prepared)
-    })
+      if (!needsAttention && sttSupported && prefs.handsFree) startConfirmListening(prepared)
+    }
+
+    if (prefs.readBack) speak(sentence, { lang, rate: prefs.rate }).then(afterReadBack)
+    else afterReadBack()
   }, [lang, customers, startConfirmListening])
 
   /* ---------------- mic ---------------- */
@@ -376,6 +404,11 @@ function Shell () {
   }, [lang, handleUtterance])
 
   const stopListening = useCallback(() => micSession.current?.stop(), [])
+
+  const goVoice = useCallback(() => {
+    setView('voice')
+    if (sttSupported && phase === 'idle') startListening()
+  }, [phase, startListening])
 
   const updateDraft = useCallback((key, patch) => {
     setDrafts((ds) => ds.map((d) => {
@@ -405,6 +438,9 @@ function Shell () {
       customerId: id, type, amountPaise, idempotencyKey: uuid(), source: 'manual', note
     })
     setManual(null)
+    setCelebrate(true)
+    clearTimeout(celebrateTimer.current)
+    celebrateTimer.current = setTimeout(() => setCelebrate(false), 900)
     showToast(t(lang, 'saved'), {
       label: t(lang, 'undo'),
       run: async () => {
@@ -412,7 +448,7 @@ function Shell () {
         await ledger.reverse(transaction.id, { reason: 'Undo', idempotencyKey: uuid() })
         showToast('Wapas le liya')
       }
-    })
+    }, 'good')
   }, [lang, showToast])
 
   const reverseTxn = useCallback(async (txn, reason) => {
@@ -439,99 +475,129 @@ function Shell () {
   }, [])
 
   const openCustomer = customers.find((c) => c.id === openCustomerId) || null
-
-  /* ---------------- render ---------------- */
+  const isSettings = view === 'settings'
 
   return (
     <div className="app">
-      <header className="appbar">
-        {settingsOpen ? (
-          <>
-            <button className="icon-btn" onClick={() => setSettingsOpen(false)} aria-label="Back">
-              <Back />
-            </button>
-            <div className="brand"><div className="brand-name">Settings</div></div>
-          </>
-        ) : (
-          <>
-            <div className="brand">
-              <div className="brand-mark" aria-hidden="true">बो</div>
-              <div style={{ minWidth: 0 }}>
-                <div className="brand-name">{ledger.shop?.name}</div>
-                <div className="brand-sub">बोलखाता · Bolkhata</div>
+      <Sidebar
+        lang={lang} view={view} onView={setView}
+        remindCount={overdue.length} shop={ledger.shop}
+      />
+
+      <div className="shell-main">
+        <header className="appbar">
+          {isSettings ? (
+            <>
+              <button className="icon-btn" onClick={() => setView('dashboard')} aria-label="Back">
+                <Back />
+              </button>
+              <div className="brand"><div className="brand-name">Settings</div></div>
+            </>
+          ) : (
+            <>
+              <div className="brand">
+                <div className="brand-mark" aria-hidden="true">बो</div>
+                <div style={{ minWidth: 0 }}>
+                  <div className="brand-name">{ledger.shop?.name}</div>
+                  <div className="brand-sub">{VIEW_TITLES[view] || 'बोलखाता'}</div>
+                </div>
               </div>
-            </div>
-            <div className="langs" role="group" aria-label="Language">
-              {LANGUAGES.map((l) => (
-                <button
-                  key={l.code} className="lang"
-                  aria-pressed={lang === l.code}
-                  onClick={() => changeLang(l.code)}
-                  title={l.english}
-                >
-                  {l.short}
-                </button>
-              ))}
-            </div>
-            <button className="icon-btn" onClick={() => setSettingsOpen(true)} aria-label="Settings">
-              <SettingsIcon />
-            </button>
-          </>
-        )}
-      </header>
+              <div className="langs" role="group" aria-label="Language">
+                {LANGUAGES.map((l) => (
+                  <button
+                    key={l.code} className="lang"
+                    aria-pressed={lang === l.code}
+                    onClick={() => changeLang(l.code)}
+                    title={l.english}
+                  >
+                    {l.short}
+                  </button>
+                ))}
+              </div>
+              <button className="icon-btn" onClick={() => setView('settings')} aria-label="Settings">
+                <SettingsIcon />
+              </button>
+            </>
+          )}
+        </header>
 
-      {!sttSupported && !settingsOpen && (
-        <div style={{ padding: '0 16px' }}>
-          <div className="notice">
-            <span>
-              Is browser me voice nahi chalti. Chrome, Edge ya Safari kholiye —
-              ya keyboard se entry likhiye.
-            </span>
+        {!sttSupported && !isSettings && (
+          <div style={{ padding: '0 16px' }}>
+            <div className="notice">
+              <span>
+                Is browser me voice nahi chalti. Chrome, Edge ya Safari kholiye —
+                ya keyboard se entry likhiye.
+              </span>
+            </div>
           </div>
-        </div>
-      )}
-
-      <main className="scroll">
-        {settingsOpen ? (
-          <SettingsScreen
-            lang={lang} ledger={ledger} onLang={changeLang} onToast={showToast}
-          />
-        ) : tab === 'voice' ? (
-          <VoiceScreen
-            lang={lang} phase={phase} transcript={transcript} interim={interim}
-            error={voiceError} answer={answer} summary={summary}
-            recent={recent} customers={ledger.customers} sttSupported={sttSupported}
-            onStart={startListening} onStop={stopListening}
-            onManual={() => setManual({})} onExample={handleUtterance}
-            onOpenCustomer={setOpenCustomerId}
-            onSeeAll={() => setTab('activity')}
-          />
-        ) : tab === 'customers' ? (
-          <CustomersScreen
-            lang={lang} customers={customers}
-            onOpen={setOpenCustomerId} onAdd={() => setManual({})}
-          />
-        ) : tab === 'activity' ? (
-          <ActivityScreen
-            lang={lang} ledger={ledger} customers={ledger.customers}
-            onOpenCustomer={setOpenCustomerId}
-          />
-        ) : (
-          <RemindersScreen
-            lang={lang} shop={ledger.shop} overdue={overdue}
-            onToast={showToast} onOpenCustomer={setOpenCustomerId}
-          />
         )}
-      </main>
 
-      {!settingsOpen && (
-        <TabBar lang={lang} tab={tab} onTab={setTab} remindCount={overdue.length} />
-      )}
+        <main className="scroll">
+          {view === 'dashboard' && (
+            <DashboardScreen
+              lang={lang} shop={ledger.shop} summary={summary}
+              customers={customers} recent={recent} series={series}
+              overdueCount={overdue.length}
+              onVoice={goVoice}
+              onAddEntry={(type) => setManual({ type })}
+              onOpenCustomer={setOpenCustomerId}
+              onGoCustomers={() => setView('customers')}
+              onGoActivity={() => setView('activity')}
+              onGoReminders={() => setView('reminders')}
+            />
+          )}
 
-      {phase === 'confirm' && drafts.length > 0 && (
+          {view === 'voice' && (
+            <VoiceScreen
+              lang={lang} phase={phase} transcript={transcript} interim={interim}
+              error={voiceError} answer={answer} drafts={drafts}
+              customers={customers} sttSupported={sttSupported}
+              onStart={startListening} onStop={stopListening}
+              onManual={() => setManual({})} onExample={handleUtterance}
+              onOpenCustomer={setOpenCustomerId}
+            />
+          )}
+
+          {view === 'customers' && (
+            <CustomersScreen
+              lang={lang} customers={customers}
+              onOpen={setOpenCustomerId} onAdd={() => setManual({})}
+            />
+          )}
+
+          {view === 'activity' && (
+            <ActivityScreen
+              lang={lang} ledger={ledger} customers={ledger.customers}
+              onOpenCustomer={setOpenCustomerId}
+            />
+          )}
+
+          {view === 'reminders' && (
+            <RemindersScreen
+              lang={lang} shop={ledger.shop} ledger={ledger} overdue={overdue}
+              onToast={showToast} onOpenCustomer={setOpenCustomerId}
+            />
+          )}
+
+          {view === 'settings' && (
+            <SettingsScreen
+              lang={lang} ledger={ledger} onLang={changeLang} onToast={showToast}
+            />
+          )}
+        </main>
+      </div>
+
+      {/* Always visible, Settings included — hiding it there left the only
+          way out as a single back arrow. */}
+      <BottomNav
+        lang={lang} view={view} onView={setView}
+        remindCount={overdue.length} listening={phase === 'listening'}
+      />
+
+      {(phase === 'confirm' || phase === 'saving') && drafts.length > 0 && (
         <ConfirmSheet
           lang={lang} drafts={drafts} customers={customers} transcript={transcript}
-          saving={false} error={saveError}
+          saving={phase === 'saving'} error={saveError}
           onChange={updateDraft}
           onConfirm={() => saveDrafts()}
           onCancel={cancelDrafts}
@@ -546,18 +612,11 @@ function Shell () {
         />
       )}
 
-      {phase === 'saving' && drafts.length > 0 && (
-        <ConfirmSheet
-          lang={lang} drafts={drafts} customers={customers} transcript={transcript}
-          saving error={saveError}
-          onChange={() => {}} onConfirm={() => {}} onCancel={() => {}} onReplay={() => {}}
-        />
-      )}
-
       {manual && (
         <ManualSheet
           lang={lang} customers={customers}
           presetCustomerId={manual.customerId}
+          presetType={manual.type}
           onSave={saveManual}
           onClose={() => setManual(null)}
         />
@@ -570,12 +629,14 @@ function Shell () {
           onSpeak={(txt) => speak(txt, { lang })}
           onReverse={reverseTxn}
           onEdit={editCustomer}
-          onAddEntry={(id) => { setOpenCustomerId(null); setManual({ customerId: id }) }}
+          onAddEntry={(id, type) => { setOpenCustomerId(null); setManual({ customerId: id, type }) }}
         />
       )}
 
+      <SuccessPop show={celebrate} icon={Check} />
+
       {toast && (
-        <div className={`toast${toast.tone === 'danger' ? ' danger' : ''}`} role="status">
+        <div className={`toast${toast.tone ? ' ' + toast.tone : ''}`} role="status">
           <span>{toast.message}</span>
           {toast.action && <button onClick={toast.action.run}>{toast.action.label}</button>}
         </div>

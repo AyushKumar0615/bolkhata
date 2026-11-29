@@ -109,3 +109,55 @@ goes through the same validated write path as a real entry, and each is tagged
 - The in-memory projection loads all transactions for the shop at boot. Fine
   into the tens of thousands of rows; past that it wants paging or an
   incremental balance cache.
+
+
+---
+
+# Architecture changes: v2 → v3 (frontend)
+
+v3 is a frontend redesign. **The data layer is unchanged** — `src/data/*` was
+not edited, and all 83 ledger assertions pass untouched.
+
+## What changed
+
+| Area | Before | After |
+|---|---|---|
+| Design system | indigo/orange, ad-hoc values | forest/emerald/ivory tokens in `styles.css`, documented in `DESIGN.md` |
+| Navigation | 4 tabs | Dashboard, Customers, centre mic, Activity, Reminders; sidebar ≥1024px |
+| Dashboard | summary strip above the mic | its own screen with greeting, chart, dues, quick actions |
+| Voice | mic + static bars | full stage, real `AnalyserNode` waveform, extraction preview, spoken-response banner |
+| Analytics | fixed 14 days | 7/30/90-day ranges bucketed by day/week/month |
+| Reminders | one template, no record | three tones, per-customer history, honest "opened" status |
+| Settings | basic | voice preferences, shop profile, app info |
+
+## New files
+
+```
+src/components/Navigation.jsx   bottom bar + sidebar, one source of truth
+src/components/ui.jsx           AnimatedAmount, TrendBars, SplitBar, EmptyState, Skeleton
+src/hooks/useAudioLevel.js      live mic levels via AnalyserNode
+src/screens/DashboardScreen.jsx
+src/data/reminders.js           templates + history, built on the audit store
+DESIGN.md
+```
+
+## Reminder history without a schema change
+
+Reminder events are written to the existing append-only `audit` store as
+`reminder.opened`, rather than a new object store. No `DB_VERSION` bump, no
+migration, and reminder records inherit the same immutability as financial
+ones.
+
+## Navigation ids
+
+Nav items carry a stable `data-nav` attribute. Tests select by that rather
+than by index or label text, so reordering destinations or switching language
+cannot silently break them.
+
+## One real bug fixed along the way
+
+Introducing the `.shell-main` wrapper (needed for the desktop sidebar) left
+`.scroll { flex: 1 }` without a flex parent on phones, because `.shell-main`
+was only given flex properties inside the `min-width: 1024px` media query.
+`.shell-main` is now a flex column at every width, and the UI suite asserts
+the scroll area still lives inside it.

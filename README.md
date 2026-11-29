@@ -46,14 +46,29 @@ npm run dev          # http://localhost:5173
 ### Tests
 
 ```bash
-npm run test:all     # 178 assertions across three suites
+npm run test:all     # 192 assertions across three suites
 ```
 
 | Suite | What it covers |
 |---|---|
 | `test:ledger` | 83 — money precision, idempotency, reversals, shop isolation, ageing, audit log, backup round-trip, legacy migration, PIN |
 | `test:unit` | 53 — the voice parser across Hindi, Kannada and Tamil |
-| `test:ui` | 42 — real bundle in jsdom against a real IndexedDB, driving the full speak → confirm → save → reverse flow |
+| `test:ui` | 56 — real bundle in jsdom against a real IndexedDB, driving the full speak → confirm → save → reverse flow |
+
+## Design
+
+The interface is documented in **[DESIGN.md](DESIGN.md)** — colour roles,
+type scale, motion tokens, breakpoints, and the reasoning behind each.
+
+Three things worth knowing up front:
+
+- **Deep forest green is the brand; emerald means money in; terracotta means
+  money owed.** Those three never swap roles anywhere in the product.
+- **The voice waveform is driven by real microphone levels** via an
+  `AnalyserNode`, not a looping animation. Flat bars mean the mic genuinely
+  is not hearing you.
+- **Surfaces are warm ivory, not white**, because this replaces a paper
+  notebook and should feel closer to paper than to a spreadsheet.
 
 ## What it does
 
@@ -63,13 +78,18 @@ npm run test:all     # 178 assertions across three suites
 4. **Confirms hands-free** — say "haan" or "nahi", or tap.
 5. **Answers spoken questions** — "Ramesh ka kitna baaki hai?",
    "Aaj kitna collection hua?", "Aaj kitna baaki hai?"
-6. **Live dashboard** — outstanding, given today, collected today, all computed
-   from stored transactions.
-7. **Customer directory** with misspelling-tolerant search.
-8. **Full transaction history** and analytics: 14-day trend, collection rate,
-   and an ageing breakdown of how old the outstanding money is.
-9. **Polite WhatsApp reminders** in each customer's own language.
-10. **Settings** — PIN lock, JSON backup, CSV export, restore, audit log.
+6. **Dashboard** — greeting, outstanding balance, today's credit and
+   collection, customer counts, 14-day performance chart, dues and recent
+   activity. Every figure computed from stored transactions.
+7. **Customer directory** with misspelling-tolerant search, filtering and
+   four sort orders; profiles show lifetime credit, lifetime repayments,
+   ageing and full reversal history.
+8. **Analytics** with 7 / 30 / 90-day ranges bucketed by day, week or month:
+   credit vs repayment, collection rate, debt ageing, top customers.
+9. **Reminders** — three message tones, each customer's own language, and a
+   history of every reminder opened.
+10. **Settings** — shop profile, language, voice preferences, PIN lock, JSON
+    backup, CSV export, restore, audit log, opt-in demo data.
 
 ---
 
@@ -92,8 +112,11 @@ src/
     fuzzy.js        transliteration-tolerant customer matching
     speech.js       Web Speech API wrapper, yes/no detection
     i18n.js         UI labels and the spoken read-back sentences
-  screens/        Voice (home), Customers, Activity, Reminders, Settings
-  components/     sheets, lock screen, onboarding, tab bar
+  screens/        Dashboard, Voice, Customers, Activity, Reminders, Settings
+  components/     sheets, navigation, lock screen, onboarding, shared UI
+  hooks/
+    useLedger.js    one ledger instance, via useSyncExternalStore
+    useAudioLevel.js real mic levels for the waveform
 ```
 
 ### Why local-first
@@ -205,6 +228,10 @@ HTTPS works — `npm run build` outputs a static `dist/`.
 - **One device, no sync.** Deliberate for this version. Hence the backup
   export — lose the phone without one and the khata is gone, and the app says
   so.
+- **"Sent" is never claimed.** Bolkhata opens a `wa.me` deep link, which
+  hands WhatsApp a pre-filled message. It does not send it and gets no
+  delivery receipt, so the history records "WhatsApp khola gaya" — opened —
+  and never "sent".
 - **Voice-note reminders are partly manual.** The app records the note and
   lets the owner save it; attaching it to WhatsApp is still manual, because
   `wa.me` links cannot carry an audio attachment. The text reminder is fully

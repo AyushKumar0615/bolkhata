@@ -48,3 +48,15 @@ export const WhatsApp = (p) => (
     <path d="M12.04 2C6.58 2 2.13 6.45 2.13 11.91c0 1.75.46 3.46 1.32 4.96L2 22l5.25-1.38a9.87 9.87 0 0 0 4.78 1.22h.01c5.46 0 9.91-4.45 9.91-9.91 0-2.65-1.03-5.14-2.9-7.01A9.82 9.82 0 0 0 12.04 2zm0 18.15h-.01a8.2 8.2 0 0 1-4.18-1.15l-.3-.18-3.11.82.83-3.04-.2-.31a8.17 8.17 0 0 1-1.26-4.38c0-4.54 3.7-8.23 8.24-8.23 2.2 0 4.27.86 5.82 2.42a8.18 8.18 0 0 1 2.41 5.82c0 4.54-3.69 8.23-8.24 8.23z" />
   </svg>
 )
+
+export const Home = (p) => (<svg {...s} {...p}><path d="M3 10.5 12 3l9 7.5" /><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5" /><path d="M9.5 21v-6h5v6" /></svg>)
+export const Wallet = (p) => (<svg {...s} {...p}><path d="M19 7V5a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h14a1 1 0 0 1 1 1v3" /><path d="M3 6v12a2 2 0 0 0 2 2h14a1 1 0 0 0 1-1v-3" /><circle cx="17" cy="14" r="1.2" fill="currentColor" stroke="none" /></svg>)
+export const TrendUp = (p) => (<svg {...s} {...p}><polyline points="22 7 13.5 15.5 8.5 10.5 2 17" /><polyline points="16 7 22 7 22 13" /></svg>)
+export const Calendar = (p) => (<svg {...s} {...p}><rect x="3" y="5" width="18" height="16" rx="2" /><line x1="16" y1="3" x2="16" y2="7" /><line x1="8" y1="3" x2="8" y2="7" /><line x1="3" y1="11" x2="21" y2="11" /></svg>)
+export const Filter = (p) => (<svg {...s} {...p}><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" /></svg>)
+export const Sort = (p) => (<svg {...s} {...p}><path d="M7 4v16M7 20l-3-3M7 20l3-3" /><path d="M17 20V4M17 4l-3 3M17 4l3 3" /></svg>)
+export const Send = (p) => (<svg {...s} {...p}><line x1="22" y1="2" x2="11" y2="13" /><polygon points="22 2 15 22 11 13 2 9 22 2" /></svg>)
+export const History = (p) => (<svg {...s} {...p}><path d="M3 12a9 9 0 1 0 2.6-6.4" /><polyline points="3 3 3 8 8 8" /><polyline points="12 7 12 12 15.5 14" /></svg>)
+export const Sparkle = (p) => (<svg {...s} {...p}><path d="M12 3v4M12 17v4M5 12H1M23 12h-4M6.5 6.5 4 4M20 20l-2.5-2.5M6.5 17.5 4 20M20 4l-2.5 2.5" /><circle cx="12" cy="12" r="3" /></svg>)
+export const Copy = (p) => (<svg {...s} {...p}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></svg>)
+export const Globe = (p) => (<svg {...s} {...p}><circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" /></svg>)

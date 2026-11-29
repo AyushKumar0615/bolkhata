@@ -1,70 +1,129 @@
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useMemo } from 'react'
 import { formatPaise } from '../data/money.js'
-import { initials, avatarColor } from '../lib/display.js'
-import { t, reminderMessage } from '../lib/i18n.js'
-import { WhatsApp, Mic, Stop, Bell, Phone, Check } from '../components/icons.jsx'
+import { initials, avatarColor, relativeDay, clockTime } from '../lib/display.js'
+import { t } from '../lib/i18n.js'
+import { TEMPLATES, buildReminder, logReminderOpened, lastRemindedMap, listReminderHistory, CHANNELS } from '../data/reminders.js'
+import { EmptyState } from '../components/ui.jsx'
+import {
+  WhatsApp, Mic, Stop, Check, Phone, Copy, History, Info, Bell, Alert
+} from '../components/icons.jsx'
 
 /**
  * Reminders.
  *
- * Two product rules drive this screen:
- *  1. The message is polite and leaves the customer room. A rude reminder
- *     costs the shop a customer, which is worse than the debt.
- *  2. The customer hears it in *their* language, not the owner's.
+ * On honesty: Bolkhata opens a `wa.me` deep link. That hands WhatsApp a
+ * pre-filled message — it does not send it, and gives back no delivery
+ * receipt. So this screen never says "bhej diya". It records and shows
+ * "WhatsApp khola gaya", which is the only thing we actually observed.
  */
-export default function RemindersScreen ({ lang, shop, overdue, onToast, onOpenCustomer }) {
+export default function RemindersScreen ({ lang, shop, ledger, overdue, onToast, onOpenCustomer }) {
   const [threshold, setThreshold] = useState(7)
-  const shown = overdue.filter((c) => c.daysOverdue >= threshold)
+  const [template, setTemplate] = useState('gentle')
+  const [tab, setTab] = useState('due')
+  const [lastReminded, setLastReminded] = useState(new Map())
+  const [history, setHistory] = useState(null)
+
+  const shown = useMemo(
+    () => overdue.filter((c) => c.daysOverdue >= threshold),
+    [overdue, threshold]
+  )
+
+  const refresh = () => {
+    if (!shop?.id) return
+    lastRemindedMap(shop.id).then(setLastReminded)
+    listReminderHistory(shop.id, 120).then(setHistory)
+  }
+
+  useEffect(refresh, [shop?.id, ledger.version])
 
   return (
     <div className="page">
       <div className="section">
         <div>
-          <h2>{t(lang, 'tabYaad')}</h2>
+          <div className="section-eyebrow">Yaad dilana</div>
+          <h2>
+            {shown.length === 0 ? 'Sab theek hai' : `${shown.length} ${shown.length === 1 ? 'grahak' : 'grahakon'} ko`}
+          </h2>
           <div className="section-sub">
             {shown.length === 0
-              ? 'Abhi kisi ko yaad dilane ki zarurat nahi'
-              : `${shown.length} logon ka udhaar ${threshold}+ din purana`}
+              ? `${threshold} din se purana koi udhaar nahi`
+              : `${formatPaise(shown.reduce((s, c) => s + c.balancePaise, 0))} baaki`}
           </div>
         </div>
       </div>
 
-      <div className="segment">
-        {[7, 15, 30].map((d) => (
-          <button
-            key={d}
-            aria-pressed={threshold === d}
-            className={threshold === d ? 'payment' : ''}
-            onClick={() => setThreshold(d)}
-          >
-            {d}+ din
-          </button>
-        ))}
+      {/* how the WhatsApp link actually works */}
+      <div className="notice info">
+        <Info />
+        <span>
+          Bolkhata WhatsApp <b>kholta</b> hai message ke saath — bhejna aapko hai.
+          Isliye "bhej diya" kabhi nahi likha jata, sirf "khola gaya" record hota hai.
+        </span>
       </div>
 
-      {shown.length === 0 ? (
-        <div className="empty">
-          <div className="empty-mark"><Check /></div>
-          <h3>Sab theek hai</h3>
-          <p>{threshold} din se purana koi udhaar baaki nahi.</p>
-        </div>
+      <div className="segment">
+        <button aria-pressed={tab === 'due'} onClick={() => setTab('due')}>Baaki</button>
+        <button aria-pressed={tab === 'history'} onClick={() => setTab('history')}>
+          History {history?.length ? <span style={{ opacity: .6 }}>{history.length}</span> : null}
+        </button>
+      </div>
+
+      {tab === 'history' ? (
+        <ReminderHistory lang={lang} history={history} ledger={ledger} onOpenCustomer={onOpenCustomer} />
       ) : (
-        shown.map((c) => (
-          <ReminderCard
-            key={c.id}
-            lang={lang}
-            shop={shop}
-            customer={c}
-            onToast={onToast}
-            onOpenCustomer={onOpenCustomer}
-          />
-        ))
+        <>
+          <div className="segment">
+            {[7, 15, 30].map((d) => (
+              <button key={d} aria-pressed={threshold === d} onClick={() => setThreshold(d)}>
+                {d}+ din
+              </button>
+            ))}
+          </div>
+
+          <div>
+            <div className="list-group-label">Message ka andaaz</div>
+            <div className="segment">
+              {TEMPLATES.map((tpl) => (
+                <button key={tpl.id} aria-pressed={template === tpl.id} onClick={() => setTemplate(tpl.id)}>
+                  {tpl.label}
+                </button>
+              ))}
+            </div>
+            <div style={{ fontSize: 11.5, color: 'var(--ink-4)', marginTop: 7 }}>
+              {TEMPLATES.find((x) => x.id === template)?.hint}
+            </div>
+          </div>
+
+          {shown.length === 0 ? (
+            <EmptyState
+              icon={Check}
+              title="Kisi ko yaad dilane ki zarurat nahi"
+              body={`${threshold} din se purana koi udhaar baaki nahi hai.`}
+            />
+          ) : (
+            shown.map((c) => (
+              <ReminderCard
+                key={c.id}
+                lang={lang}
+                shop={shop}
+                customer={c}
+                template={template}
+                lastReminded={lastReminded.get(c.id)}
+                onToast={onToast}
+                onOpenCustomer={onOpenCustomer}
+                onLogged={refresh}
+              />
+            ))
+          )}
+        </>
       )}
     </div>
   )
 }
 
-function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
+/* ------------------------------------------------------------------ */
+
+function ReminderCard ({ lang, shop, customer, template, lastReminded, onToast, onOpenCustomer, onLogged }) {
   const [recording, setRecording] = useState(false)
   const [noteUrl, setNoteUrl] = useState(null)
   const [seconds, setSeconds] = useState(0)
@@ -79,28 +138,39 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
     if (noteUrl) URL.revokeObjectURL(noteUrl)
   }, [noteUrl])
 
-  const message = reminderMessage(customer.lang || lang, {
-    shopName: shop?.name || 'Bolkhata',
-    customerName: customer.name,
+  // Each customer hears it in the language they speak, not the owner's.
+  const message = buildReminder(template, customer.lang || lang, {
+    shop: shop?.name || 'Bolkhata',
+    name: customer.name,
     amount: Math.round(customer.balancePaise / 100),
     days: customer.daysOverdue
   })
 
+  const log = (channel) => {
+    logReminderOpened({
+      shopId: shop.id,
+      customerId: customer.id,
+      channel,
+      amountPaise: customer.balancePaise,
+      template,
+      days: customer.daysOverdue
+    }).then(onLogged).catch(() => {})
+  }
+
   const openWhatsApp = () => {
     if (!customer.phone) return
-    window.open(
-      `https://wa.me/${customer.phone}?text=${encodeURIComponent(message)}`,
-      '_blank', 'noopener'
-    )
-    onToast('WhatsApp khul gaya')
+    window.open(`https://wa.me/${customer.phone}?text=${encodeURIComponent(message)}`, '_blank', 'noopener')
+    log(CHANNELS.WHATSAPP)
+    onToast('WhatsApp khul gaya — bhejna aapko hai')
   }
 
   const copyMessage = async () => {
     try {
       await navigator.clipboard.writeText(message)
+      log(CHANNELS.COPIED)
       onToast('Message copy ho gaya')
     } catch (_) {
-      onToast('Copy nahi hua — message select karke copy kijiye')
+      onToast('Copy nahi hua — message select karke copy kijiye', null, 'danger')
     }
   }
 
@@ -122,7 +192,7 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
       setSeconds(0)
       timerRef.current = setInterval(() => setSeconds((s) => s + 1), 1000)
     } catch (_) {
-      onToast('Mic permission chahiye')
+      onToast('Mic permission chahiye', null, 'danger')
     }
   }
 
@@ -151,11 +221,23 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
         <span className="row-amt num owed">{formatPaise(customer.balancePaise)}</span>
       </button>
 
+      {lastReminded && (
+        <div style={{
+          display: 'flex', alignItems: 'center', gap: 7, marginTop: 10,
+          fontSize: 11.5, color: 'var(--ink-4)', fontWeight: 600
+        }}>
+          <History style={{ width: 13, height: 13 }} />
+          Pichhli baar {relativeDay(lastReminded.at, lang).toLowerCase()} khola gaya
+          {lastReminded.channel === CHANNELS.COPIED ? ' (copy)' : ''}
+        </div>
+      )}
+
       <div
         style={{
-          marginTop: 14, padding: '12px 14px', background: '#e8f6ea',
+          marginTop: 12, padding: '12px 14px', background: 'var(--paid-bg)',
           borderRadius: '14px 14px 14px 4px', fontSize: 13.5, lineHeight: 1.55,
-          color: '#16331b', whiteSpace: 'pre-wrap'
+          color: 'var(--forest-900)', whiteSpace: 'pre-wrap',
+          border: '1px solid #CDE7DA'
         }}
       >
         {message}
@@ -164,7 +246,7 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
       <div style={{ display: 'flex', gap: 8, marginTop: 12 }}>
         {customer.phone ? (
           <button className="btn btn-wa" onClick={openWhatsApp} style={{ flex: 1 }}>
-            <WhatsApp /> {t(lang, 'sendWhatsApp')}
+            <WhatsApp /> WhatsApp kholiye
           </button>
         ) : (
           <button className="btn btn-outline" onClick={() => onOpenCustomer(customer.id)} style={{ flex: 1 }}>
@@ -172,7 +254,7 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
           </button>
         )}
         <button className="btn btn-ghost" onClick={copyMessage} aria-label="Copy message">
-          Copy
+          <Copy />
         </button>
       </div>
 
@@ -185,7 +267,7 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
       </button>
 
       {noteUrl && (
-        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+        <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 7 }}>
           <audio src={noteUrl} controls style={{ width: '100%', height: 38 }} />
           <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
             <a
@@ -195,13 +277,70 @@ function ReminderCard ({ lang, shop, customer, onToast, onOpenCustomer }) {
             >
               Save
             </a>
-            <span style={{ fontSize: 11.5, color: 'var(--ink-4)', flex: 1, minWidth: 160 }}>
-              Voice note save hoti hai; WhatsApp me khud attach karni hogi —
-              wa.me link audio nahi bhej sakta.
+            <span style={{ fontSize: 11.5, color: 'var(--ink-4)', flex: 1, minWidth: 170 }}>
+              Voice note save hoti hai; WhatsApp me khud attach karni hogi — wa.me
+              link audio nahi bhej sakta.
             </span>
           </div>
         </div>
       )}
     </div>
+  )
+}
+
+/* ------------------------------------------------------------------ */
+
+function ReminderHistory ({ lang, history, ledger, onOpenCustomer }) {
+  if (history === null) {
+    return (
+      <div style={{ display: 'grid', placeItems: 'center', padding: 40 }}>
+        <span className="spinner" />
+      </div>
+    )
+  }
+  if (history.length === 0) {
+    return (
+      <EmptyState
+        icon={Bell}
+        title="Abhi koi reminder nahi khola"
+        body="Jab aap kisi ko yaad dilayenge, woh record yahan dikhega."
+      />
+    )
+  }
+
+  const nameById = new Map(ledger.customers.map((c) => [c.id, c.name]))
+
+  return (
+    <>
+      <div className="notice">
+        <Alert />
+        <span>
+          Yeh record batata hai ki message <b>khola</b> kab gaya. Kya woh asli
+          me bheja aur padha gaya, iska pata Bolkhata ko nahi chalta.
+        </span>
+      </div>
+      <div className="card card-tight">
+        {history.map((r) => (
+          <button key={r.id} className="txn" onClick={() => onOpenCustomer(r.entityId)}>
+            <span className="txn-icon payment" aria-hidden="true">
+              {r.meta?.channel === CHANNELS.COPIED ? <Copy /> : <WhatsApp />}
+            </span>
+            <span className="txn-body">
+              <span className="txn-title" style={{ display: 'block' }}>
+                {nameById.get(r.entityId) || 'Grahak'}
+              </span>
+              <span className="txn-meta" style={{ display: 'block' }}>
+                {relativeDay(r.at, lang)}, {clockTime(r.at)}
+                {' · '}{r.meta?.channel === CHANNELS.COPIED ? 'copy kiya' : 'WhatsApp khola'}
+                {r.meta?.days ? ` · ${r.meta.days} din purana tha` : ''}
+              </span>
+            </span>
+            {r.meta?.amountPaise ? (
+              <span className="txn-amt num owed">{formatPaise(r.meta.amountPaise)}</span>
+            ) : null}
+          </button>
+        ))}
+      </div>
+    </>
   )
 }

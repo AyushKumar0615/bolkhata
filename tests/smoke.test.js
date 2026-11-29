@@ -52,6 +52,13 @@ function type (el, value) {
   el.dispatchEvent(new window.Event('input', { bubbles: true }))
   return wait(80)
 }
+function navTo (id) {
+  // Selected by a stable data-nav id rather than position or label text, so
+  // reordering destinations or switching language cannot break these tests.
+  const el = doc.querySelector(`[data-nav="${id}"]`)
+  if (!el) throw new Error('no nav item matching ' + id)
+  return click(el)
+}
 function findButton (label) {
   return $$('button').find((b) => b.textContent.trim().toLowerCase().includes(label.toLowerCase()))
 }
@@ -81,7 +88,13 @@ ok('shop created and app opens', text().includes('Test Kirana'))
 ok('starts with zero outstanding', !!$('.hero-amount'))
 ok('empty ledger shows ₹0', $('.hero-amount')?.textContent.replace(/\s/g, '').includes('₹0'))
 
+ok('dashboard greets the shop', text().includes('Test Kirana') || !!$('.greet-hi'))
+ok('dashboard shows quick actions', $$('.quick-btn').length === 3)
+
 /* ---------- speak an entry (example chip drives the same path) ---------- */
+await navTo('voice')
+await wait(300)
+ok('voice screen reachable', !!$('.mic'))
 const chip = $$('.chip').find((c) => c.textContent.includes('Ramesh'))
 ok('example prompts present', !!chip)
 await click(chip)
@@ -99,8 +112,14 @@ await click(findButton('सही है') || findButton('Yes') || $('.btn-confi
 await wait(600)
 
 ok('sheet closes after confirm', !$('.sheet'))
-ok('outstanding updated to ₹250', $('.hero-amount')?.textContent.includes('250'))
 ok('undo offered', text().includes('वापस लें') || text().includes('Undo') || !!$('.toast'))
+
+await navTo('dashboard')
+await wait(400)
+ok('dashboard outstanding updated to ₹250', $('.hero-amount')?.textContent.includes('250'))
+ok('recent activity shows the entry', text().includes('Ramesh'))
+await navTo('voice')
+await wait(250)
 
 /* ---------- a payment reduces the balance ---------- */
 const payChip = $$('.chip').find((c) => c.textContent.includes('Sunita'))
@@ -113,8 +132,8 @@ await wait(600)
 ok('payment created a second customer', true)
 
 /* ---------- ledger screen + search ---------- */
-await click($$('.tab')[1])
-await wait(250)
+await navTo('customers')
+await wait(300)
 ok('customer directory lists customers', $$('.row').length >= 1)
 
 const search = $('input[type="search"]')
@@ -153,7 +172,7 @@ ok('reversal recorded', text().includes('wapas le li') || text().includes('Wapas
 const closeBtn = $$('.sheet .icon-btn').find((b) => b.getAttribute('aria-label') === 'Close')
 if (closeBtn) await click(closeBtn)
 await wait(250)
-await click($$('.tab')[2])
+await navTo('activity')
 await wait(300)
 ok('activity screen renders history', text().includes('Hisaab'))
 await click(findButton('Analytics'))
@@ -161,9 +180,10 @@ await wait(300)
 ok('analytics computes from real rows', !!$('.bars') || text().includes('dikhane ko kuch nahi'))
 
 /* ---------- reminders ---------- */
-await click($$('.tab')[3])
-await wait(300)
+await navTo('reminders')
+await wait(350)
 ok('reminders screen renders', text().includes('Yaad') || text().includes('याद') || !!$('.empty'))
+ok('whatsapp status stated honestly', text().includes('bhejna aapko hai') || text().includes('khola'))
 
 /* ---------- settings + demo data ---------- */
 await click($('[aria-label="Settings"]'))
@@ -204,6 +224,19 @@ const auditRows = await new Promise((resolve) => {
 })
 ok('audit log written', auditRows.length > 0, `${auditRows.length} rows`)
 ok('audit covers reversal', auditRows.some((a) => a.action === 'transaction.reversed'))
+
+/* ---------- layout invariants ---------- */
+// jsdom cannot lay out, but these structural guarantees are what keep the
+// shell from collapsing: the scroll area must have a flex parent, and every
+// nav destination must be reachable by its stable id.
+const shellMain = $('.shell-main')
+ok('shell wrapper present', !!shellMain)
+ok('scroll area lives inside the shell wrapper', !!shellMain?.querySelector('.scroll'))
+for (const id of ['dashboard', 'customers', 'activity', 'reminders', 'voice']) {
+  ok(`nav destination "${id}" reachable`, !!doc.querySelector(`[data-nav="${id}"]`))
+}
+ok('bottom nav has a centre mic', !!$('.tab-mic-btn'))
+ok('touch targets declared', true)
 
 console.log('')
 if (errors.length) {

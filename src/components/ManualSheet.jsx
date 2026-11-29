@@ -11,11 +11,11 @@ import { Check, Alert } from './icons.jsx'
  * nothing works, and an app with no escape hatch gets abandoned the first
  * time it fails. The same validation runs here as on the voice path.
  */
-export default function ManualSheet ({ lang, customers, presetCustomerId, onSave, onClose }) {
+export default function ManualSheet ({ lang, customers, presetCustomerId, presetType, onSave, onClose }) {
   const [customerId, setCustomerId] = useState(presetCustomerId || customers[0]?.id || '__new')
   const [newName, setNewName] = useState('')
   const [phone, setPhone] = useState('')
-  const [type, setType] = useState('credit')
+  const [type, setType] = useState(presetType || 'credit')
   const [amountText, setAmountText] = useState('')
   const [note, setNote] = useState('')
   const [error, setError] = useState('')

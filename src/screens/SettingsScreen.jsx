@@ -1,26 +1,49 @@
 import { useState, useEffect, useRef } from 'react'
 import { LANGUAGES, ttsSupported, sttSupported } from '../lib/speech.js'
-import { exportBackup, backupToBlob, backupFilename, restoreBackup, transactionsToCsv } from '../data/backup.js'
+import {
+  exportBackup, backupToBlob, backupFilename, restoreBackup, transactionsToCsv
+} from '../data/backup.js'
 import { isLockSet, setPin, removePin, validatePin, lockSupported } from '../data/lock.js'
 import { loadDemoData } from '../data/demoData.js'
 import * as repo from '../data/repository.js'
 import { clockTime, shortDate } from '../lib/display.js'
+import { formatPaise } from '../data/money.js'
 import Sheet from '../components/Sheet.jsx'
+import { EmptyState } from '../components/ui.jsx'
 import {
-  Download, Upload, Lock, Shield, User, FileText, Alert, Check, Info, Trash
+  Download, Upload, Lock, Shield, User, FileText, Alert, Check, Info,
+  Speaker, Mic, Globe, History
 } from '../components/icons.jsx'
 
-export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReload }) {
+const VOICE_PREFS_KEY = 'bolkhata.voicePrefs'
+
+function readVoicePrefs () {
+  try {
+    const raw = localStorage.getItem(VOICE_PREFS_KEY)
+    return { readBack: true, handsFree: true, rate: 0.95, ...(raw ? JSON.parse(raw) : {}) }
+  } catch (_) {
+    return { readBack: true, handsFree: true, rate: 0.95 }
+  }
+}
+
+export function getVoicePrefs () { return readVoicePrefs() }
+
+export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
   const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState('')
-  const [pinSheet, setPinSheet] = useState(false)
-  const [auditSheet, setAuditSheet] = useState(false)
-  const [shopSheet, setShopSheet] = useState(false)
+  const [sheet, setSheet] = useState(null)
+  const [prefs, setPrefs] = useState(readVoicePrefs)
   const fileRef = useRef(null)
 
-  useEffect(() => { isLockSet().then(setLocked) }, [pinSheet])
+  useEffect(() => { isLockSet().then(setLocked) }, [sheet])
+
+  const savePrefs = (next) => {
+    setPrefs(next)
+    try { localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(next)) } catch (_) {}
+  }
 
   const hasDemo = ledger.transactions.some((t) => t.source === 'demo')
+  const outstanding = ledger.totalOutstandingPaise()
 
   const download = (blob, filename) => {
     const url = URL.createObjectURL(blob)
@@ -38,7 +61,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
     try {
       const backup = await exportBackup(ledger.shop.id)
       download(backupToBlob(backup), backupFilename(ledger.shop))
-      onToast(`${backup.counts.transactions} entries export ho gayi`)
+      onToast(`${backup.counts.transactions} entries export ho gayi`, null, 'good')
     } catch (err) {
       onToast(err.message || 'Export fail ho gaya', null, 'danger')
     }
@@ -49,7 +72,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
     const csv = transactionsToCsv(ledger.transactions, ledger.customers)
     download(new Blob([csv], { type: 'text/csv;charset=utf-8' }),
       backupFilename(ledger.shop).replace('.json', '.csv'))
-    onToast('CSV download ho gayi')
+    onToast('CSV download ho gayi', null, 'good')
   }
 
   const doImport = async (file) => {
@@ -60,7 +83,8 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
       const result = await restoreBackup(data, { shopId: ledger.shop.id })
       await ledger.load()
       onToast(
-        `${result.added.transactions} nayi entries aayi, ${result.skipped.transactions} pehle se thi`
+        `${result.added.transactions} nayi entries aayi, ${result.skipped.transactions} pehle se thi`,
+        null, 'good'
       )
     } catch (err) {
       onToast(err.message || 'Restore fail ho gaya', null, 'danger')
@@ -73,29 +97,36 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
     setBusy('demo')
     try {
       const r = await loadDemoData(ledger)
-      onToast(`${r.customers} demo grahak aur ${r.transactions} entries aa gayi`)
+      onToast(`${r.customers} demo grahak aur ${r.transactions} entries aa gayi`, null, 'good')
     } catch (err) {
       onToast(err.message || 'Demo data load nahi hua', null, 'danger')
     }
     setBusy('')
   }
 
+  const Row = ({ icon: Icon, tint, title, sub, onClick, right, disabled }) => (
+    <button className="setting-row" onClick={onClick} disabled={disabled}>
+      <span className="avatar sm" style={{ background: tint }} aria-hidden="true">
+        <Icon style={{ width: 15, height: 15 }} />
+      </span>
+      <span className="setting-body">
+        <span className="setting-title">{title}</span>
+        {sub && <span className="setting-sub">{sub}</span>}
+      </span>
+      {right ?? <span className="setting-chev">›</span>}
+    </button>
+  )
+
   return (
     <div className="page">
-      <div className="section"><h2>Settings</h2></div>
-
       {/* shop */}
       <div className="card">
-        <button className="setting-row" onClick={() => setShopSheet(true)}>
-          <span className="avatar sm" style={{ background: 'var(--b-700)' }} aria-hidden="true"><User style={{ width: 15, height: 15 }} /></span>
-          <span className="setting-body">
-            <span className="setting-title">{ledger.shop?.name}</span>
-            <span className="setting-sub">
-              {ledger.customers.length} grahak · {ledger.transactions.length} entries
-            </span>
-          </span>
-          <span style={{ color: 'var(--ink-4)' }}>›</span>
-        </button>
+        <Row
+          icon={User} tint="var(--forest-700)"
+          title={ledger.shop?.name}
+          sub={`${ledger.customers.length} grahak · ${ledger.transactions.length} entries · ${formatPaise(outstanding)} baaki`}
+          onClick={() => setSheet('shop')}
+        />
       </div>
 
       {/* language */}
@@ -107,7 +138,6 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
               <button
                 key={l.code}
                 aria-pressed={lang === l.code}
-                className={lang === l.code ? 'payment' : ''}
                 onClick={() => onLang(l.code)}
                 style={{ flex: '1 1 40%' }}
               >
@@ -115,10 +145,55 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
               </button>
             ))}
           </div>
-          <div style={{ fontSize: 12, color: 'var(--ink-4)', marginTop: 10, lineHeight: 1.5 }}>
-            Voice {sttSupported ? 'chal rahi hai' : 'is browser me nahi chalti'} ·
-            Bol kar jawab {ttsSupported ? 'chalu' : 'band'}
+          <div style={{ fontSize: 12, color: 'var(--ink-4)', marginTop: 11, lineHeight: 1.5 }}>
+            Yeh bhasha aapke bolne aur app ke likhne, dono ke liye hai. Har
+            grahak ko reminder unki apni bhasha me jata hai.
           </div>
+        </div>
+      </div>
+
+      {/* voice */}
+      <div>
+        <div className="list-group-label">Awaaz</div>
+        <div className="card">
+          <div className="setting-row">
+            <span className="avatar sm" style={{ background: 'var(--forest-600)' }} aria-hidden="true">
+              <Speaker style={{ width: 15, height: 15 }} />
+            </span>
+            <span className="setting-body">
+              <span className="setting-title">Bol kar dohraana</span>
+              <span className="setting-sub">Entry save se pehle sunaai jaye</span>
+            </span>
+            <button
+              className="switch" role="switch"
+              aria-checked={prefs.readBack}
+              aria-label="Read back entries aloud"
+              onClick={() => savePrefs({ ...prefs, readBack: !prefs.readBack })}
+              disabled={!ttsSupported}
+            />
+          </div>
+          <div className="setting-row">
+            <span className="avatar sm" style={{ background: 'var(--forest-600)' }} aria-hidden="true">
+              <Mic style={{ width: 15, height: 15 }} />
+            </span>
+            <span className="setting-body">
+              <span className="setting-title">Haan/nahi bol kar confirm</span>
+              <span className="setting-sub">
+                Sirf tab jab sab saaf ho. Naam par shak ho to hamesha screen poochhegi.
+              </span>
+            </span>
+            <button
+              className="switch" role="switch"
+              aria-checked={prefs.handsFree}
+              aria-label="Hands-free confirmation"
+              onClick={() => savePrefs({ ...prefs, handsFree: !prefs.handsFree })}
+              disabled={!sttSupported}
+            />
+          </div>
+        </div>
+        <div style={{ fontSize: 11.5, color: 'var(--ink-4)', marginTop: 8, lineHeight: 1.55 }}>
+          Sunna {sttSupported ? 'chalu hai' : 'is browser me nahi chalta'} ·
+          Bolna {ttsSupported ? 'chalu hai' : 'is browser me nahi chalta'}
         </div>
       </div>
 
@@ -126,34 +201,26 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
       <div>
         <div className="list-group-label">Suraksha</div>
         <div className="card">
-          <button className="setting-row" onClick={() => setPinSheet(true)} disabled={!lockSupported}>
-            <span className="avatar sm" style={{ background: locked ? 'var(--paid)' : 'var(--n-400)' }} aria-hidden="true">
-              <Lock style={{ width: 15, height: 15 }} />
-            </span>
-            <span className="setting-body">
-              <span className="setting-title">PIN lock</span>
-              <span className="setting-sub">
-                {!lockSupported ? 'Is browser me nahi chalta' : locked ? 'Chalu hai' : 'Band hai'}
-              </span>
-            </span>
-            <span style={{ color: 'var(--ink-4)' }}>›</span>
-          </button>
-          <button className="setting-row" onClick={() => setAuditSheet(true)}>
-            <span className="avatar sm" style={{ background: 'var(--n-600)' }} aria-hidden="true">
-              <Shield style={{ width: 15, height: 15 }} />
-            </span>
-            <span className="setting-body">
-              <span className="setting-title">Audit log</span>
-              <span className="setting-sub">Har badlav ka record</span>
-            </span>
-            <span style={{ color: 'var(--ink-4)' }}>›</span>
-          </button>
+          <Row
+            icon={Lock}
+            tint={locked ? 'var(--emerald-600)' : 'var(--ink-4)'}
+            title="PIN lock"
+            sub={!lockSupported ? 'Is browser me nahi chalta' : locked ? 'Chalu hai' : 'Band hai'}
+            onClick={() => setSheet('pin')}
+            disabled={!lockSupported}
+          />
+          <Row
+            icon={Shield} tint="var(--char-600)"
+            title="Audit log"
+            sub="Har badlav ka record — mitaya nahi ja sakta"
+            onClick={() => setSheet('audit')}
+          />
         </div>
         <div className="notice info" style={{ marginTop: 10 }}>
           <Info />
           <span>
-            PIN app ko lock karta hai, lekin data ko encrypt nahi karta. Phone
-            ke developer tools se data phir bhi padha ja sakta hai.
+            PIN app ko lock karta hai, data ko encrypt nahi karta. Phone ke
+            developer tools se khata phir bhi padha ja sakta hai.
           </span>
         </div>
       </div>
@@ -162,33 +229,25 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
       <div>
         <div className="list-group-label">Data</div>
         <div className="card">
-          <button className="setting-row" onClick={doExport} disabled={busy === 'export'}>
-            <span className="avatar sm" style={{ background: 'var(--b-700)' }} aria-hidden="true">
-              <Download style={{ width: 15, height: 15 }} />
-            </span>
-            <span className="setting-body">
-              <span className="setting-title">Backup banaiye</span>
-              <span className="setting-sub">Poora khata ek JSON file me</span>
-            </span>
-          </button>
-          <button className="setting-row" onClick={doCsv}>
-            <span className="avatar sm" style={{ background: 'var(--paid)' }} aria-hidden="true">
-              <FileText style={{ width: 15, height: 15 }} />
-            </span>
-            <span className="setting-body">
-              <span className="setting-title">CSV nikaliye</span>
-              <span className="setting-sub">Excel ya accountant ke liye</span>
-            </span>
-          </button>
-          <button className="setting-row" onClick={() => fileRef.current?.click()} disabled={busy === 'import'}>
-            <span className="avatar sm" style={{ background: 'var(--warn)' }} aria-hidden="true">
-              <Upload style={{ width: 15, height: 15 }} />
-            </span>
-            <span className="setting-body">
-              <span className="setting-title">Backup se wapas laiye</span>
-              <span className="setting-sub">Jo entries pehle se hain woh dobara nahi aayengi</span>
-            </span>
-          </button>
+          <Row
+            icon={Download} tint="var(--forest-700)"
+            title="Backup banaiye"
+            sub="Poora khata ek JSON file me"
+            onClick={doExport} disabled={busy === 'export'}
+            right={<span className="setting-chev">›</span>}
+          />
+          <Row
+            icon={FileText} tint="var(--emerald-600)"
+            title="CSV nikaliye"
+            sub="Excel ya accountant ke liye"
+            onClick={doCsv}
+          />
+          <Row
+            icon={Upload} tint="var(--amber-500)"
+            title="Backup se wapas laiye"
+            sub="Jo entries pehle se hain woh dobara nahi aayengi"
+            onClick={() => fileRef.current?.click()} disabled={busy === 'import'}
+          />
           <input
             ref={fileRef} type="file" accept="application/json,.json"
             style={{ display: 'none' }}
@@ -208,44 +267,49 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast, onReloa
       <div>
         <div className="list-group-label">Demo</div>
         <div className="card">
-          <button className="setting-row" onClick={doDemo} disabled={busy === 'demo'}>
-            <span className="avatar sm" style={{ background: 'var(--warn)' }} aria-hidden="true">
-              <Info style={{ width: 15, height: 15 }} />
-            </span>
-            <span className="setting-body">
-              <span className="setting-title">Demo data load kijiye</span>
-              <span className="setting-sub">
-                {hasDemo ? 'Pehle se load hai — dobara daalne par aur jud jayega' : '6 namune ke grahak, dikhane ke liye'}
-              </span>
-            </span>
-          </button>
+          <Row
+            icon={Info} tint="var(--amber-500)"
+            title="Demo data load kijiye"
+            sub={hasDemo
+              ? 'Pehle se load hai — dobara daalne par aur jud jayega'
+              : '6 namune ke grahak, dikhane ke liye'}
+            onClick={doDemo} disabled={busy === 'demo'}
+          />
         </div>
-        <div style={{ fontSize: 12, color: 'var(--ink-4)', marginTop: 8, lineHeight: 1.55 }}>
-          Demo entries par "demo" ka nishaan lagta hai, taaki asli hisaab se
-          alag dikhein. Ye apne aap kabhi load nahi hoti.
+        <div style={{ fontSize: 11.5, color: 'var(--ink-4)', marginTop: 8, lineHeight: 1.55 }}>
+          Demo entries par "demo" ka nishaan lagta hai, taaki asli hisaab se alag
+          dikhein. Ye apne aap kabhi load nahi hoti.
         </div>
       </div>
 
-      <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--ink-4)', padding: '8px 0 4px', lineHeight: 1.6 }}>
-        Bolkhata 2.0 · Saara data is phone me<br />
-        Koi server nahi · Koi account nahi
+      {/* about */}
+      <div>
+        <div className="list-group-label">App ke baare me</div>
+        <div className="card">
+          <Row
+            icon={Globe} tint="var(--char-600)"
+            title="Bolkhata 3.0"
+            sub="Voice-first udhaar khata · Saara data is phone me"
+            right={<span />}
+          />
+          <Row
+            icon={History} tint="var(--char-600)"
+            title="Kaise kaam karta hai"
+            sub="Offline-first, koi server nahi, koi account nahi"
+            onClick={() => setSheet('about')}
+          />
+        </div>
       </div>
 
-      {pinSheet && (
-        <PinSheet
-          locked={locked}
-          onClose={() => setPinSheet(false)}
-          onToast={onToast}
-        />
-      )}
-      {auditSheet && <AuditSheet ledger={ledger} onClose={() => setAuditSheet(false)} />}
-      {shopSheet && (
-        <ShopSheet
-          ledger={ledger}
-          onClose={() => setShopSheet(false)}
-          onToast={onToast}
-        />
-      )}
+      <div style={{ textAlign: 'center', fontSize: 11.5, color: 'var(--ink-4)', padding: '4px 0 8px', lineHeight: 1.6 }}>
+        बोलखाता · Bolkhata<br />
+        Bharat ki chhoti dukaanon ke liye
+      </div>
+
+      {sheet === 'pin' && <PinSheet locked={locked} onClose={() => setSheet(null)} onToast={onToast} />}
+      {sheet === 'audit' && <AuditSheet ledger={ledger} onClose={() => setSheet(null)} />}
+      {sheet === 'shop' && <ShopSheet ledger={ledger} onClose={() => setSheet(null)} onToast={onToast} />}
+      {sheet === 'about' && <AboutSheet onClose={() => setSheet(null)} />}
     </div>
   )
 }
@@ -273,7 +337,7 @@ function PinSheet ({ locked, onClose, onToast }) {
     if (pin !== confirm) { setError('Dono PIN alag hain'); return }
     try {
       await setPin(pin)
-      onToast('PIN lag gaya')
+      onToast('PIN lag gaya', null, 'good')
       onClose()
     } catch (err) { setError(err.message) }
   }
@@ -284,7 +348,7 @@ function PinSheet ({ locked, onClose, onToast }) {
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-outline" onClick={onClose} style={{ flex: '0 0 100px' }}>Rehne dein</button>
+          <button className="btn btn-outline" onClick={onClose} style={{ flex: '0 0 110px' }}>Rehne dein</button>
           <button className="btn btn-primary" onClick={save} style={{ flex: 1 }}>
             {locked ? 'PIN hataiye' : 'PIN lagaiye'}
           </button>
@@ -312,7 +376,7 @@ function PinSheet ({ locked, onClose, onToast }) {
           </div>
           <div className="notice">
             <Alert />
-            <span>PIN bhool gaye to khata kholne ka koi doosra raasta nahi hai. Backup pehle bana lijiye.</span>
+            <span>PIN bhool gaye to khata kholne ka koi doosra raasta nahi. Backup pehle bana lijiye.</span>
           </div>
         </>
       )}
@@ -332,6 +396,7 @@ function AuditSheet ({ ledger, onClose }) {
     'customer.updated': 'Grahak ki jaankari badli',
     'transaction.recorded': 'Entry likhi',
     'transaction.reversed': 'Entry wapas li',
+    'reminder.opened': 'Reminder khola',
     'backup.restored': 'Backup se wapas laaye',
     'migration.v1_imported': 'Purana khata import hua'
   }
@@ -343,11 +408,11 @@ function AuditSheet ({ ledger, onClose }) {
         <span>Har badlav ka record. Isme se kuch mitaya nahi ja sakta.</span>
       </div>
       {!rows ? (
-        <div style={{ display: 'grid', placeItems: 'center', padding: 30 }}><span className="spinner" /></div>
+        <div style={{ display: 'grid', placeItems: 'center', padding: 36 }}><span className="spinner" /></div>
       ) : rows.length === 0 ? (
-        <div className="empty"><p>Abhi koi record nahi.</p></div>
+        <EmptyState icon={Shield} title="Abhi koi record nahi" />
       ) : (
-        <div className="card card-pad" style={{ paddingTop: 2, paddingBottom: 2 }}>
+        <div className="card card-tight">
           {rows.map((r) => (
             <div className="txn" key={r.id}>
               <span className="txn-body">
@@ -376,7 +441,7 @@ function ShopSheet ({ ledger, onClose, onToast }) {
     if (!name.trim()) { setError('Dukaan ka naam chahiye'); return }
     try {
       await ledger.updateShop({ name: name.trim(), ownerName: owner.trim() })
-      onToast('Save ho gaya')
+      onToast('Save ho gaya', null, 'good')
       onClose()
     } catch (err) { setError(err.message) }
   }
@@ -387,7 +452,7 @@ function ShopSheet ({ ledger, onClose, onToast }) {
       onClose={onClose}
       footer={
         <>
-          <button className="btn btn-outline" onClick={onClose} style={{ flex: '0 0 100px' }}>Rehne dein</button>
+          <button className="btn btn-outline" onClick={onClose} style={{ flex: '0 0 110px' }}>Rehne dein</button>
           <button className="btn btn-primary" onClick={save} style={{ flex: 1 }}><Check /> Save</button>
         </>
       }
@@ -399,8 +464,41 @@ function ShopSheet ({ ledger, onClose, onToast }) {
       <div className="field">
         <label htmlFor="oname">Aapka naam</label>
         <input id="oname" value={owner} onChange={(e) => setOwner(e.target.value)} />
+        <span className="hint">Home screen par aapko isi naam se namaste bolenge.</span>
       </div>
       {error && <span className="err">{error}</span>}
+    </Sheet>
+  )
+}
+
+function AboutSheet ({ onClose }) {
+  return (
+    <Sheet title="Kaise kaam karta hai" onClose={onClose}>
+      <div className="card card-pad" style={{ fontSize: 14, lineHeight: 1.65, color: 'var(--ink-2)' }}>
+        <p style={{ marginTop: 0 }}>
+          <b>Saara khata is phone me rehta hai.</b> Koi server nahi, koi account
+          nahi, koi internet zaroori nahi. Isliye dukaan ka network chala jaye
+          to bhi khata chalta rehta hai.
+        </p>
+        <p>
+          <b>Paisa poore paise me ginaa jata hai</b> — decimal ki galti ka
+          sawaal hi nahi.
+        </p>
+        <p>
+          <b>Koi entry kabhi mitti nahi.</b> Galti sudhaarne par ulti entry
+          judti hai, dono record me rehti hain.
+        </p>
+        <p style={{ marginBottom: 0 }}>
+          <b>Har entry ek hi baar likhi jati hai</b>, chahe do baar dab jaye.
+        </p>
+      </div>
+      <div className="notice">
+        <Alert />
+        <span>
+          Khata sirf is phone me hone ka matlab — phone kho gaya aur backup nahi
+          tha, to khata chala gaya. Settings se hafte me ek backup zaroor lijiye.
+        </span>
+      </div>
     </Sheet>
   )
 }
