@@ -1,0 +1,9 @@
+node_modules
+dist
+test-build
+single
+.DS_Store
+*.local
+.env
+.vite
+_archive_v1

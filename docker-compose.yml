@@ -1,0 +1,8 @@
+services:
+  bolkhata:
+    build: .
+    container_name: bolkhata
+    ports:
+      # localhost is a secure context, so the mic works without HTTPS
+      - "8080:80"
+    restart: unless-stopped
