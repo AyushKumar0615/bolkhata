@@ -125,6 +125,11 @@ body {
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   overscroll-behavior-y: none;
+  /* A fixed bottom nav plus one very long customer name is the classic way a
+     mobile layout starts panning sideways. The flex children below set
+     min-width: 0 so content wraps rather than pushes; this is the backstop
+     that stops a single missed rule from sliding the whole page. */
+  overflow-x: hidden;
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -230,7 +235,12 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -.02em; }
   padding: 3px; gap: 2px; flex-shrink: 0;
 }
 .lang {
-  min-width: 34px; height: 32px; padding: 0 9px;
+  /* 44px tall, not the 32px this was. The pill is hidden below 400px (language
+     moves into Settings there), but 400-768px is still a touch device, so the
+     floor applies. Only the height changed: min-width stays 34px, so the four
+     segments occupy exactly the same horizontal space as before and nothing in
+     the header reflows. */
+  min-width: 34px; min-height: 44px; padding: 0 9px;
   border-radius: var(--r-full); font-size: 12.5px; font-weight: 700;
   color: var(--ink-3); transition: all var(--t-fast) var(--ease);
 }
@@ -409,7 +419,13 @@ button.stat:active { transform: scale(.99); }
 .section-link {
   font-size: 13px; font-weight: 700; color: var(--forest-700);
   display: inline-flex; align-items: center; gap: 3px; white-space: nowrap;
+  /* Text-only links still need a thumb-sized hit area. The negative margin
+     keeps the padding from shifting the heading row it sits in. */
+  min-height: 44px; padding: 0 var(--s2); margin: 0 calc(var(--s2) * -1);
+  border-radius: var(--r-sm);
+  transition: background var(--t-fast) var(--ease);
 }
+.section-link:hover { background: var(--forest-50); }
 .section-link svg { width: 14px; height: 14px; }
 
 /* ==========================================================================
@@ -475,6 +491,18 @@ button.row:active { transform: scale(.992); }
 .txn {
   display: flex; align-items: center; gap: var(--s3);
   padding: var(--s3) 0; width: 100%; text-align: left;
+  /* These are rows a thumb taps to open a customer. Their height came from
+     whatever the avatar happened to be, which on the reminders screen left
+     them at 42px. */
+  min-height: 44px;
+}
+
+/* A whole card row that acts as one button: avatar, name, trailing amount.
+   Same shape as .txn but inside a padded card, where the vertical padding
+   comes from the card rather than the row. */
+.row-btn {
+  display: flex; align-items: center; gap: var(--s3);
+  width: 100%; text-align: left; min-height: 44px;
 }
 .txn + .txn { border-top: 1px solid var(--line-soft); }
 .txn-icon {
@@ -512,7 +540,9 @@ button.row:active { transform: scale(.992); }
 .btn:disabled { opacity: .45; }
 .btn svg { width: 17px; height: 17px; flex-shrink: 0; }
 .btn.block { width: 100%; }
-.btn-sm { min-height: 38px; padding: 0 var(--s4); font-size: 13.5px; border-radius: var(--r-sm); }
+/* "Small" refers to the type and padding, not the tap area: at 38px this was
+   under the 44px floor, and it is the button that adds a customer. */
+.btn-sm { min-height: 44px; padding: 0 var(--s4); font-size: 13.5px; border-radius: var(--r-sm); }
 
 .btn-primary {
   background: var(--forest-700); color: #fff; box-shadow: var(--sh-1);
@@ -670,7 +700,11 @@ button.row:active { transform: scale(.992); }
 .chip {
   font-size: 12.5px; padding: 9px 13px; border-radius: var(--r-full);
   background: var(--surface); border: 1px solid var(--line);
-  color: var(--ink-2); font-weight: 500; min-height: 36px;
+  color: var(--ink-2); font-weight: 500;
+  /* 44px, not the 36px this used to be: these are the example prompts on the
+     voice screen, which is the one screen designed to be used without looking
+     closely at it. */
+  min-height: 44px;
   transition: all var(--t-fast) var(--ease);
 }
 .chip:hover { border-color: var(--forest-500); color: var(--forest-700); }
@@ -882,6 +916,10 @@ button.row:active { transform: scale(.992); }
   border-radius: var(--r-full); overflow: hidden;
 }
 .age-fill {
+  /* display:block is load-bearing: this is a <span>, and an inline element
+     ignores width, so the bar silently rendered at 0px despite a correct
+     percentage. */
+  display: block;
   height: 100%; border-radius: var(--r-full);
   transition: width var(--t-slow) var(--ease-out);
 }
@@ -1162,3 +1200,9 @@ button.setting-row:hover { background: var(--surface-2); }
     scroll-behavior: auto !important;
   }
 }
+
+/* Shown while a lazily-loaded screen's chunk arrives. Blank on purpose: on a
+   fast connection the chunk lands within a frame or two, and a spinner that
+   appears and vanishes that quickly reads as a glitch rather than as loading.
+   The min-height stops the bottom nav jumping up to meet an empty main. */
+.screen-loading { min-height: 60vh; }

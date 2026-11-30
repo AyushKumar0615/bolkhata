@@ -46,14 +46,27 @@ npm run dev          # http://localhost:5173
 ### Tests
 
 ```bash
-npm run test:all     # 192 assertions across three suites
+npm run test:all     # 482 assertions across six suites
 ```
 
 | Suite | What it covers |
 |---|---|
 | `test:ledger` | 83 — money precision, idempotency, reversals, shop isolation, ageing, audit log, backup round-trip, legacy migration, PIN |
 | `test:unit` | 53 — the voice parser across Hindi, Kannada and Tamil |
+| `test:api` | 149 — the real API handlers: auth, shop isolation, validation, concurrent writes, reversal, analytics, the Postgres driver's SQL |
+| `test:sync` | 109 — the v1→v2 schema upgrade over a real ledger, the outbox, backoff, and every merge-conflict branch |
 | `test:ui` | 56 — real bundle in jsdom against a real IndexedDB, driving the full speak → confirm → save → reverse flow |
+| `test:responsive` | 32 — breakpoints, horizontal overflow, and every tap target measured through the cascade |
+
+Run one suite on its own with `npm run test:api`, `npm run test:sync`, and so on.
+
+A further **50 assertions run against a real PostgreSQL server** rather than a
+mock. They need a scratch database and the `pg` driver:
+
+```bash
+npm i -D pg
+DATABASE_URL=postgres://user@127.0.0.1:5432/bolkhata_test node tools/verify-postgres.mjs
+```
 
 ## Design
 
@@ -95,6 +108,11 @@ Three things worth knowing up front:
 
 ## Architecture
 
+**New in v4:** a modular server API and an offline sync architecture, both off
+by default. `API.md` covers the endpoints, the storage drivers, the environment
+variables and what the API does and does not secure. `ARCHITECTURE.md` records
+the v3 → v4 changes, including the merge rules and the known limitations.
+
 ```
 src/
   data/           storage and domain rules — knows nothing about React
@@ -106,6 +124,17 @@ src/
     backup.js       export / restore / CSV
     migrate.js      v1 localStorage → IndexedDB
     demoData.js     opt-in sample records, never auto-loaded
+  sync/           off unless a server is configured
+    outbox.js       durable queue, written in the SAME txn as the ledger row
+    client.js       HTTP, and which failures are worth retrying
+    engine.js       push, pull, and the merge that refuses to lose money
+shared/           imported by BOTH the browser and the server
+  money.js        integer paise — one implementation, two runtimes
+  txn-rules.js    what a valid entry is
+  ids.js          id generation and the customer name key
+  projections.js  every derived figure the app shows
+api/              Vercel functions; closed until SYNC_SECRET is set
+  _lib/           http, auth, service, storage port, two drivers, schema.sql
   lib/            voice and presentation
     parser.js       intent, clause splitting, direction, name extraction
     numbers.js      digits + number words, "dhai sau" → 250
@@ -225,9 +254,18 @@ HTTPS works — `npm run build` outputs a static `dist/`.
 - **The PIN locks the app; it does not encrypt the data.** Anyone with
   developer tools on an unlocked device can still read IndexedDB. The app says
   this in Settings rather than implying more.
-- **One device, no sync.** Deliberate for this version. Hence the backup
-  export — lose the phone without one and the khata is gone, and the app says
-  so.
+- **One device by default, and sync is off until you set up a server.** The
+  khata lives in this browser. v4 adds the machinery for a server — an API, a
+  durable outbox, idempotent replay, conflict detection — but it stays inert
+  unless you deploy one, apply a schema and enrol the device. Until then the
+  app says plainly that the khata is on this phone only.
+- **Sync is not a backup, even when it is on.** The JSON export is: it is a file
+  in your own hands. The Sync screen says this too. Hence the backup export —
+  lose the phone without one and the khata is gone.
+- **Neon's adapter is the one unproven link.** The Postgres driver, its SQL and
+  the schema are verified against a real PostgreSQL 16.15 server by
+  `tools/verify-postgres.mjs` (50 assertions). What has not been exercised is
+  `@neondatabase/serverless` and its HTTP transport. See API.md.
 - **"Sent" is never claimed.** Bolkhata opens a `wa.me` deep link, which
   hands WhatsApp a pre-filled message. It does not send it and gets no
   delivery receipt, so the history records "WhatsApp khola gaya" — opened —

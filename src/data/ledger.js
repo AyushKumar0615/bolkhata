@@ -13,11 +13,19 @@
 
 import * as repo from './repository.js'
 import { TXN_TYPES } from './repository.js'
-import { sumPaise } from './money.js'
 import { uuid } from './ids.js'
+import * as P from '../../shared/projections.js'
 
+// The derived figures moved to `shared/projections.js` in 4.0 so the analytics
+// endpoint computes them with this exact code rather than a second copy. The
+// methods below stay as the UI's entry points; each one is now a one-line
+// delegation, and these re-exports keep every existing import path working.
 export { TXN_TYPES }
-export const DAY_MS = 86400000
+export const DAY_MS = P.DAY_MS
+export const signedTotal = P.signedTotal
+export const oldestUnsettledCredit = P.oldestUnsettledCredit
+export const daysBetween = P.daysBetween
+export const startOfDay = P.startOfDay
 
 export class Ledger {
   constructor () {
@@ -148,16 +156,8 @@ export class Ledger {
    * so this cannot be a hard rule — but an accidental second confirm looks
    * exactly the same, and the owner is the one who can tell them apart.
    */
-  findRecentSimilar ({ customerId, type, amountPaise, withinMs = 120000 }) {
-    const cutoff = Date.now() - withinMs
-    return this.transactions.find(
-      (t) => t.customerId === customerId &&
-        t.type === type &&
-        t.amountPaise === amountPaise &&
-        !t.reversalOf &&
-        !t.reversedBy &&
-        t.at >= cutoff
-    ) || null
+  findRecentSimilar (query) {
+    return P.findRecentSimilar(this.transactions, query)
   }
 
   /* ---------------- derived figures ---------------- */
@@ -168,101 +168,36 @@ export class Ledger {
 
   /** Positive means the customer owes the shop. Exact integer paise. */
   balanceOf (customerId) {
-    return signedTotal(this.transactionsFor(customerId))
+    return P.signedTotal(this.transactionsFor(customerId))
   }
 
   /** Customers with balances and ageing, sorted by who owes most. */
   withBalances () {
-    const byCustomer = new Map()
-    for (const t of this.transactions) {
-      if (!byCustomer.has(t.customerId)) byCustomer.set(t.customerId, [])
-      byCustomer.get(t.customerId).push(t)
-    }
-    return this.customers
-      .map((c) => {
-        const txns = byCustomer.get(c.id) || []
-        const balancePaise = signedTotal(txns)
-        const last = txns.length ? txns[txns.length - 1].at : c.createdAt
-        const oldest = oldestUnsettledCredit(txns)
-        return {
-          ...c,
-          balancePaise,
-          transactions: [...txns].sort((a, b) => b.at - a.at),
-          transactionCount: txns.length,
-          lastActivity: last,
-          daysSinceActivity: daysBetween(last, Date.now()),
-          daysOverdue: oldest ? daysBetween(oldest, Date.now()) : 0
-        }
-      })
-      .sort((a, b) => b.balancePaise - a.balancePaise)
+    return P.withBalances(this.customers, this.transactions)
   }
 
   totalOutstandingPaise () {
-    return this.withBalances()
-      .filter((c) => c.balancePaise > 0)
-      .reduce((s, c) => s + c.balancePaise, 0)
+    return P.outstandingPaise(this.withBalances())
   }
 
   /** Totals for a calendar day (defaults to today, local time). */
-  daySummary (dayStart = startOfDay()) {
-    const dayEnd = dayStart + DAY_MS
-    const inDay = this.transactions.filter((t) => t.at >= dayStart && t.at < dayEnd)
-    const given = sumPaise(inDay.filter((t) => t.type === TXN_TYPES.CREDIT).map((t) => t.amountPaise))
-    const collected = sumPaise(inDay.filter((t) => t.type === TXN_TYPES.PAYMENT).map((t) => t.amountPaise))
-    const withBalances = this.withBalances()
-    return {
-      dayStart,
-      givenPaise: given,
-      collectedPaise: collected,
-      netPaise: given - collected,
-      count: inDay.length,
-      outstandingPaise: withBalances.filter((c) => c.balancePaise > 0)
-        .reduce((s, c) => s + c.balancePaise, 0),
-      customersTouched: new Set(inDay.map((t) => t.customerId)).size,
-      topDebtors: withBalances.filter((c) => c.balancePaise > 0).slice(0, 5)
-    }
+  daySummary (dayStart = P.startOfDay()) {
+    return P.daySummary(this.customers, this.transactions, dayStart)
   }
 
   /** Per-day totals for the last `days` days, oldest first. For charts. */
   dailySeries (days = 14) {
-    const today = startOfDay()
-    const out = []
-    for (let i = days - 1; i >= 0; i--) {
-      const start = today - i * DAY_MS
-      const end = start + DAY_MS
-      const inDay = this.transactions.filter((t) => t.at >= start && t.at < end)
-      out.push({
-        dayStart: start,
-        givenPaise: sumPaise(inDay.filter((t) => t.type === TXN_TYPES.CREDIT).map((t) => t.amountPaise)),
-        collectedPaise: sumPaise(inDay.filter((t) => t.type === TXN_TYPES.PAYMENT).map((t) => t.amountPaise)),
-        count: inDay.length
-      })
-    }
-    return out
+    return P.dailySeries(this.transactions, days)
   }
 
-  /**
-   * How the outstanding money is aged. This is the number that tells an
-   * owner whether their credit book is healthy or quietly rotting.
-   */
+  /** How the outstanding money is aged. */
   ageingBuckets () {
-    const buckets = [
-      { label: '0–7', min: 0, max: 7, paise: 0, count: 0 },
-      { label: '8–15', min: 8, max: 15, paise: 0, count: 0 },
-      { label: '16–30', min: 16, max: 30, paise: 0, count: 0 },
-      { label: '30+', min: 31, max: Infinity, paise: 0, count: 0 }
-    ]
-    for (const c of this.withBalances()) {
-      if (c.balancePaise <= 0) continue
-      const b = buckets.find((x) => c.daysOverdue >= x.min && c.daysOverdue <= x.max)
-      if (b) { b.paise += c.balancePaise; b.count += 1 }
-    }
-    return buckets
+    return P.ageingBuckets(this.customers, this.transactions)
   }
 
   /** Customers worth chasing: they owe, and the oldest debt has aged. */
   overdue (minDays = 7) {
-    return this.withBalances().filter((c) => c.balancePaise > 0 && c.daysOverdue >= minDays)
+    return P.overdue(this.customers, this.transactions, minDays)
   }
 
   /** Recent activity across the whole shop, newest first. */
@@ -272,67 +207,6 @@ export class Ledger {
 
   /** Collection rate over a window: paid as a share of credit given. */
   collectionStats (days = 30) {
-    const since = startOfDay() - (days - 1) * DAY_MS
-    const window = this.transactions.filter((t) => t.at >= since)
-    const given = sumPaise(window.filter((t) => t.type === TXN_TYPES.CREDIT).map((t) => t.amountPaise))
-    const collected = sumPaise(window.filter((t) => t.type === TXN_TYPES.PAYMENT).map((t) => t.amountPaise))
-    return {
-      days,
-      givenPaise: given,
-      collectedPaise: collected,
-      // Undefined rather than 0 when nothing was given — a shop that gave no
-      // credit has no collection rate, and showing 0% would read as failure.
-      rate: given > 0 ? collected / given : null,
-      activeCustomers: new Set(window.map((t) => t.customerId)).size
-    }
+    return P.collectionStats(this.transactions, days)
   }
-}
-
-/* ------------------------------------------------------------------ *
- * Pure helpers — exported for testing
- * ------------------------------------------------------------------ */
-
-export function signedTotal (txns) {
-  let total = 0
-  for (const t of txns) {
-    total += t.type === TXN_TYPES.CREDIT ? t.amountPaise : -t.amountPaise
-  }
-  return total
-}
-
-/**
- * Oldest credit not yet covered by later payments, FIFO.
- *
- * This is what "overdue" should mean. "Hasn't visited in a while" is a
- * different thing — a customer can clear their balance and then not come
- * back, and chasing them for nothing would be worse than useless.
- */
-export function oldestUnsettledCredit (txns) {
-  const asc = [...txns].sort((a, b) => a.at - b.at)
-  let credits = []
-  for (const t of asc) {
-    if (t.type === TXN_TYPES.CREDIT) {
-      credits.push({ at: t.at, remaining: t.amountPaise })
-    } else {
-      let pay = t.amountPaise
-      for (const c of credits) {
-        if (pay <= 0) break
-        const used = Math.min(c.remaining, pay)
-        c.remaining -= used
-        pay -= used
-      }
-      credits = credits.filter((c) => c.remaining > 0)
-    }
-  }
-  return credits.length ? credits[0].at : null
-}
-
-export function daysBetween (a, b) {
-  return Math.max(0, Math.floor((b - a) / DAY_MS))
-}
-
-export function startOfDay (ts = Date.now()) {
-  const d = new Date(ts)
-  d.setHours(0, 0, 0, 0)
-  return d.getTime()
 }

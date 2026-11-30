@@ -17,41 +17,22 @@
 
 import { STORES, withTransaction, DbError } from './db.js'
 import { newId, nameKey } from './ids.js'
-import { assertPaise, MAX_PAISE } from './money.js'
+// Queued in the SAME transaction as the row it describes, so a crash between
+// the two is impossible. A no-op unless the owner has enabled sync.
+import { enqueueInto, OP } from '../sync/outbox.js'
+import {
+  TXN_TYPES,
+  ValidationError,
+  validateTransactionInput,
+  validateCustomerName,
+  normalisePhone,
+  requireIdempotencyKey
+} from '../../shared/txn-rules.js'
 
-export const TXN_TYPES = Object.freeze({ CREDIT: 'credit', PAYMENT: 'payment' })
-
-export class ValidationError extends Error {
-  constructor (message, code, field) {
-    super(message)
-    this.name = 'ValidationError'
-    this.code = code
-    this.field = field
-  }
-}
-
-/* ------------------------------------------------------------------ *
- * Validation
- * ------------------------------------------------------------------ */
-
-function validateTransactionInput ({ shopId, customerId, type, amountPaise }) {
-  if (!shopId) throw new ValidationError('Missing shop', 'shop_required', 'shopId')
-  if (!customerId) throw new ValidationError('Missing customer', 'customer_required', 'customerId')
-  if (type !== TXN_TYPES.CREDIT && type !== TXN_TYPES.PAYMENT) {
-    throw new ValidationError(`Unknown transaction type: ${type}`, 'type_invalid', 'type')
-  }
-  try {
-    assertPaise(amountPaise)
-  } catch (err) {
-    throw new ValidationError('Amount must be whole paise', 'amount_not_integer', 'amount')
-  }
-  if (amountPaise <= 0) {
-    throw new ValidationError('Amount must be more than zero', 'amount_zero', 'amount')
-  }
-  if (amountPaise > MAX_PAISE) {
-    throw new ValidationError('Amount is implausibly large', 'amount_too_large', 'amount')
-  }
-}
+// Re-exported because modules across the app import both of these from here,
+// and because the browser and the server must agree on them: they are defined
+// once in shared/txn-rules.js and the API functions import the same bindings.
+export { TXN_TYPES, ValidationError }
 
 /* ------------------------------------------------------------------ *
  * Audit log — append only
@@ -114,14 +95,11 @@ export async function updateShop (shopId, patch) {
  * ------------------------------------------------------------------ */
 
 export async function createCustomer ({ shopId, name, phone = '', lang = 'hi-IN', note = '' }) {
-  const clean = String(name || '').trim()
   if (!shopId) throw new ValidationError('Missing shop', 'shop_required', 'shopId')
-  if (!clean) throw new ValidationError('Customer name is required', 'name_required', 'name')
-  if (clean.length > 80) throw new ValidationError('Customer name is too long', 'name_too_long', 'name')
-
+  const clean = validateCustomerName(name)
   const key = nameKey(clean)
 
-  return withTransaction([STORES.customers, STORES.audit], 'readwrite', async (s) => {
+  return withTransaction([STORES.customers, STORES.audit, STORES.outbox], 'readwrite', async (s) => {
     // One customer per name per shop. Two people genuinely called the same
     // thing need distinguishing names, which is also how the owner tells
     // them apart out loud.
@@ -133,7 +111,7 @@ export async function createCustomer ({ shopId, name, phone = '', lang = 'hi-IN'
       shopId,
       name: clean,
       nameKey: key,
-      phone: String(phone || '').replace(/[^\d+]/g, ''),
+      phone: normalisePhone(phone),
       lang,
       note: String(note || ''),
       archived: false,
@@ -143,6 +121,11 @@ export async function createCustomer ({ shopId, name, phone = '', lang = 'hi-IN'
     await s[STORES.audit].add(auditRow({
       shopId, action: 'customer.created', entityType: 'customer', entityId: customer.id, after: customer
     }))
+    enqueueInto(s, {
+      shopId,
+      kind: OP.CUSTOMER_CREATE,
+      payload: { name: customer.name, phone: customer.phone, lang: customer.lang, note: customer.note }
+    })
     return customer
   })
 }
@@ -154,24 +137,28 @@ export function listCustomers (shopId) {
 }
 
 export async function updateCustomer (customerId, patch) {
-  return withTransaction([STORES.customers, STORES.audit], 'readwrite', async (s) => {
+  return withTransaction([STORES.customers, STORES.audit, STORES.outbox], 'readwrite', async (s) => {
     const before = await s[STORES.customers].get(customerId)
     if (!before) throw new ValidationError('Customer not found', 'customer_not_found', 'customerId')
 
     const next = { ...before, ...patch, id: before.id, shopId: before.shopId, createdAt: before.createdAt }
     if (patch.name !== undefined) {
-      const clean = String(patch.name || '').trim()
-      if (!clean) throw new ValidationError('Customer name is required', 'name_required', 'name')
+      const clean = validateCustomerName(patch.name)
       next.name = clean
       next.nameKey = nameKey(clean)
     }
-    if (patch.phone !== undefined) next.phone = String(patch.phone || '').replace(/[^\d+]/g, '')
+    if (patch.phone !== undefined) next.phone = normalisePhone(patch.phone)
 
     await s[STORES.customers].put(next)
     await s[STORES.audit].add(auditRow({
       shopId: before.shopId, action: 'customer.updated', entityType: 'customer',
       entityId: customerId, before, after: next
     }))
+    enqueueInto(s, {
+      shopId: before.shopId,
+      kind: OP.CUSTOMER_UPDATE,
+      payload: { id: customerId, patch: { name: next.name, phone: next.phone, note: next.note } }
+    })
     return next
   })
 }
@@ -196,9 +183,7 @@ export async function recordTransaction (input) {
   } = input
 
   validateTransactionInput({ shopId, customerId, type, amountPaise })
-  if (!idempotencyKey) {
-    throw new ValidationError('Missing idempotency key', 'idempotency_required', 'idempotencyKey')
-  }
+  requireIdempotencyKey(idempotencyKey)
 
   const txn = {
     id: newId('t'),
@@ -216,7 +201,7 @@ export async function recordTransaction (input) {
   }
 
   return withTransaction(
-    [STORES.transactions, STORES.customers, STORES.audit],
+    [STORES.transactions, STORES.customers, STORES.audit, STORES.outbox],
     'readwrite',
     async (s) => {
       const customer = await s[STORES.customers].get(customerId)
@@ -236,6 +221,18 @@ export async function recordTransaction (input) {
         shopId, action: 'transaction.recorded', entityType: 'transaction',
         entityId: txn.id, after: txn, meta: { source }
       }))
+      // The queued op carries the same idempotency key as the row, which is
+      // what makes replaying it after a dropped response safe.
+      enqueueInto(s, {
+        shopId,
+        kind: OP.TXN_CREATE,
+        idempotencyKey: txn.idempotencyKey,
+        payload: {
+          customerId: txn.customerId, type: txn.type, amountPaise: txn.amountPaise,
+          idempotencyKey: txn.idempotencyKey, source: txn.source,
+          transcript: txn.transcript, note: txn.note, at: txn.at
+        }
+      })
       return { transaction: txn, duplicate: false }
     }
   ).catch((err) => {
@@ -265,12 +262,10 @@ export function findByIdempotencyKey (key) {
  * Both rows stay visible in the customer's ledger.
  */
 export async function reverseTransaction (transactionId, { reason = '', idempotencyKey } = {}) {
-  if (!idempotencyKey) {
-    throw new ValidationError('Missing idempotency key', 'idempotency_required', 'idempotencyKey')
-  }
+  requireIdempotencyKey(idempotencyKey)
 
   return withTransaction(
-    [STORES.transactions, STORES.audit],
+    [STORES.transactions, STORES.audit, STORES.outbox],
     'readwrite',
     async (s) => {
       const original = await s[STORES.transactions].get(transactionId)
@@ -319,6 +314,12 @@ export async function reverseTransaction (transactionId, { reason = '', idempote
         after: updatedOriginal,
         meta: { reversalId: reversal.id, reason }
       }))
+      enqueueInto(s, {
+        shopId: original.shopId,
+        kind: OP.TXN_REVERSE,
+        idempotencyKey: reversal.idempotencyKey,
+        payload: { transactionId: original.id, reason }
+      })
 
       return { reversal, original: updatedOriginal, duplicate: false }
     }

@@ -1,18 +1,21 @@
 {
   "name": "bolkhata",
   "private": true,
-  "version": "3.0.0",
+  "version": "4.0.0",
   "type": "module",
   "description": "Bolkhata - a voice-first udhaar ledger for small shopkeepers in India",
   "scripts": {
     "dev": "vite --host",
     "build": "vite build",
     "preview": "vite preview --host --port 4173",
-    "test": "npm run test:ledger && npm run test:unit",
+    "test": "npm run test:ledger && npm run test:unit && npm run test:api",
     "test:unit": "node tests/parser.test.js",
     "test:ledger": "node tests/ledger.test.js",
-    "test:ui": "vite build && node tests/build-test.mjs && node tests/smoke.test.js",
-    "test:all": "npm run test:ledger && npm run test:unit && npm run test:ui"
+    "test:ui": "node tests/build-test.mjs && node tests/smoke.test.js && node tests/responsive.test.js",
+    "test:all": "npm run test:ledger && npm run test:unit && npm run test:api && npm run test:sync && npm run test:ui",
+    "test:api": "node tests/api.test.js",
+    "test:sync": "node tests/sync.test.js",
+    "test:responsive": "node tests/build-test.mjs && node tests/responsive.test.js"
   },
   "dependencies": {
     "react": "18.3.1",

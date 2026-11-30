@@ -16,14 +16,17 @@
  */
 
 export const DB_NAME = 'bolkhata'
-export const DB_VERSION = 1
+export const DB_VERSION = 2
 
 export const STORES = {
   shops: 'shops',
   customers: 'customers',
   transactions: 'transactions',
   audit: 'audit',
-  meta: 'meta'
+  meta: 'meta',
+  // Added in v2. The durable queue of writes that have not reached a server
+  // yet. Empty, and never written to, unless the owner has turned sync on.
+  outbox: 'outbox'
 }
 
 export class DbError extends Error {
@@ -80,6 +83,22 @@ export function openDb () {
         audit.createIndex('entityId', 'entityId')
 
         db.createObjectStore(STORES.meta, { keyPath: 'key' })
+      }
+
+      if (from < 2) {
+        // v2 — the outbox.
+        //
+        // Additive only: no existing store is touched, no row is rewritten and
+        // nothing is dropped, so a ledger created by 2.0 or 3.0 opens in 4.0
+        // with every transaction intact. An upgrade that had to rewrite
+        // financial rows would be the most dangerous code in the app; this one
+        // creates an empty store and stops.
+        const outbox = db.createObjectStore(STORES.outbox, { keyPath: 'id' })
+        outbox.createIndex('status', 'status')
+        outbox.createIndex('shopId_status', ['shopId', 'status'])
+        // Drained oldest-first, so a credit and the payment that follows it
+        // reach the server in the order they happened.
+        outbox.createIndex('createdAt', 'createdAt')
       }
     }
 

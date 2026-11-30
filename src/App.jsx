@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react'
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react'
 import { useLedger, ledger } from './hooks/useLedger.js'
 import { toPaise, formatPaise, MoneyError } from './data/money.js'
 import { uuid } from './data/ids.js'
@@ -16,16 +16,39 @@ import { BottomNav, Sidebar } from './components/Navigation.jsx'
 import { SuccessPop } from './components/ui.jsx'
 import ConfirmSheet from './components/ConfirmSheet.jsx'
 import ManualSheet from './components/ManualSheet.jsx'
-import CustomerSheet from './components/CustomerSheet.jsx'
 import Onboarding from './components/Onboarding.jsx'
 import LockScreen from './components/LockScreen.jsx'
+import { getVoicePrefs } from './lib/voicePrefs.js'
+import { Settings as SettingsIcon, Back, Check } from './components/icons.jsx'
+
+/*
+ * Eager: the dashboard is what opens, and the voice screen is one tap away
+ * behind the mic. Making a shopkeeper wait for a chunk after pressing the mic
+ * would be the one delay this app cannot afford.
+ *
+ * Lazy: everything else. Khata, Hisaab, Yaad, Settings and the customer sheet
+ * are all reached by a deliberate tap, which is long enough to fetch a chunk
+ * on a 3G connection, and together they are more than half the code.
+ */
 import DashboardScreen from './screens/DashboardScreen.jsx'
 import VoiceScreen from './screens/VoiceScreen.jsx'
-import CustomersScreen from './screens/CustomersScreen.jsx'
-import ActivityScreen from './screens/ActivityScreen.jsx'
-import RemindersScreen from './screens/RemindersScreen.jsx'
-import SettingsScreen, { getVoicePrefs } from './screens/SettingsScreen.jsx'
-import { Settings as SettingsIcon, Back, Check } from './components/icons.jsx'
+
+const CustomersScreen = lazy(() => import('./screens/CustomersScreen.jsx'))
+const ActivityScreen = lazy(() => import('./screens/ActivityScreen.jsx'))
+const RemindersScreen = lazy(() => import('./screens/RemindersScreen.jsx'))
+const SettingsScreen = lazy(() => import('./screens/SettingsScreen.jsx'))
+const CustomerSheet = lazy(() => import('./components/CustomerSheet.jsx'))
+
+/**
+ * What shows while a chunk loads.
+ *
+ * Deliberately not a spinner: on a fast connection the chunk arrives in a
+ * frame or two and a spinner would flash, which reads as a fault. An empty
+ * block of the right height just looks like the screen is still painting.
+ */
+function ScreenFallback () {
+  return <div className="screen-loading" aria-busy="true" aria-live="polite" />
+}
 
 export default function App () {
   const [boot, setBoot] = useState({ state: 'loading', error: null, legacy: null })
@@ -533,6 +556,13 @@ function Shell () {
         )}
 
         <main className="scroll">
+          {/*
+            One Suspense boundary around the whole switch rather than one per
+            screen: only one view is mounted at a time, so a single boundary is
+            all that can ever be pending, and it keeps the fallback identical
+            whichever screen is loading.
+          */}
+          <Suspense fallback={<ScreenFallback />}>
           {view === 'dashboard' && (
             <DashboardScreen
               lang={lang} shop={ledger.shop} summary={summary}
@@ -584,6 +614,7 @@ function Shell () {
               lang={lang} ledger={ledger} onLang={changeLang} onToast={showToast}
             />
           )}
+          </Suspense>
         </main>
       </div>
 
@@ -623,14 +654,18 @@ function Shell () {
       )}
 
       {openCustomer && (
-        <CustomerSheet
-          lang={lang} customer={openCustomer} shop={ledger.shop}
-          onClose={() => setOpenCustomerId(null)}
-          onSpeak={(txt) => speak(txt, { lang })}
-          onReverse={reverseTxn}
-          onEdit={editCustomer}
-          onAddEntry={(id, type) => { setOpenCustomerId(null); setManual({ customerId: id, type }) }}
-        />
+        // No fallback: a sheet that has not loaded should show nothing rather
+        // than an empty panel sliding up over the ledger.
+        <Suspense fallback={null}>
+          <CustomerSheet
+            lang={lang} customer={openCustomer} shop={ledger.shop}
+            onClose={() => setOpenCustomerId(null)}
+            onSpeak={(txt) => speak(txt, { lang })}
+            onReverse={reverseTxn}
+            onEdit={editCustomer}
+            onAddEntry={(id, type) => { setOpenCustomerId(null); setManual({ customerId: id, type }) }}
+          />
+        </Suspense>
       )}
 
       <SuccessPop show={celebrate} icon={Check} />

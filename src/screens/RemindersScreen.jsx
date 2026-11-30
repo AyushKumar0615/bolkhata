@@ -204,10 +204,7 @@ function ReminderCard ({ lang, shop, customer, template, lastReminded, onToast, 
 
   return (
     <div className="card card-pad">
-      <button
-        style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', textAlign: 'left' }}
-        onClick={() => onOpenCustomer(customer.id)}
-      >
+      <button className="row-btn" onClick={() => onOpenCustomer(customer.id)}>
         <span className="avatar" style={{ background: avatarColor(customer.name) }} aria-hidden="true">
           {initials(customer.name)}
         </span>

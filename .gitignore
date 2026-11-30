@@ -7,3 +7,19 @@ single
 .env
 .vite
 _archive_v1
+
+# Demo video package — kept on disk, deliberately out of the repository.
+# It is video-production material (renders, captures, thumbnails, subtitles),
+# not Bolkhata application code, and the MP4 lives on YouTube. Delete this one
+# line if you ever want the package tracked.
+demo/
+
+# Stray folder created when files are delivered into this directory
+Claude outputs/
+
+# Vite writes these while loading the config and normally removes them itself;
+# on a read-restricted mount it cannot, so keep them out of commits.
+vite.config.js.timestamp-*
+
+# Scratch file left by assembling tools/verify-postgres.mjs; empty.
+tools/_verify-pg-body.mjs

@@ -113,3 +113,33 @@ owner reaches for most, and the centre is where a thumb lands.
 - Borders where spacing does the job
 - Oversized headings
 - Any colour outside the three families above
+
+
+---
+
+## v4 additions
+
+**Tap targets.** Three controls were under the 44px floor and are now at it:
+`.lang` (32px), `.btn-sm` (38px) and `.chip` (36px). `.lang` changed height
+only, so the four segments occupy the same horizontal space and the header does
+not reflow. These were found by measuring computed styles through the cascade in
+`tests/responsive.test.js`, not by eye — which is also how `.section-link`'s
+19px target was caught in 3.0.
+
+**Horizontal overflow.** `body` now carries `overflow-x: hidden`. The flex
+children already set `min-width: 0` so a long customer name wraps rather than
+pushes; this is the backstop that stops one missed rule from sliding the whole
+page sideways on a 360px phone.
+
+**Loading state for lazy screens.** `.screen-loading` is deliberately blank with
+a `60vh` minimum rather than a spinner. On a fast connection the chunk arrives
+within a frame or two, and a spinner that appears and vanishes that quickly
+reads as a glitch; the minimum height stops the bottom nav jumping up to meet an
+empty main.
+
+**The Sync screen.** Follows the same rule as the WhatsApp reminders: it states
+what is true and refuses to imply more. The first element on the screen is
+always where the khata actually is. The enable button stays disabled until the
+server itself reports a durable store, and the copy says why — *"warna hum aapse
+jhooth kahenge ki khata safe hai."* Queue figures are counted from rows, never
+estimated. Conflicts are listed, never silently resolved.

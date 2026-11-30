@@ -8,38 +8,49 @@ import { loadDemoData } from '../data/demoData.js'
 import * as repo from '../data/repository.js'
 import { clockTime, shortDate } from '../lib/display.js'
 import { formatPaise } from '../data/money.js'
+import { readVoicePrefs, writeVoicePrefs, getVoicePrefs } from '../lib/voicePrefs.js'
 import Sheet from '../components/Sheet.jsx'
+import SyncSheet from '../components/SyncSheet.jsx'
+import { loadConfig as loadSyncConfig } from '../sync/engine.js'
 import { EmptyState } from '../components/ui.jsx'
 import {
   Download, Upload, Lock, Shield, User, FileText, Alert, Check, Info,
-  Speaker, Mic, Globe, History
+  Speaker, Mic, Globe, History, Cloud
 } from '../components/icons.jsx'
 
-const VOICE_PREFS_KEY = 'bolkhata.voicePrefs'
+// Re-exported so nothing that already imported it from here breaks; the
+// implementation moved to lib/voicePrefs.js so App.jsx can read the prefs
+// without pulling this screen into the first chunk.
+export { getVoicePrefs }
 
-function readVoicePrefs () {
-  try {
-    const raw = localStorage.getItem(VOICE_PREFS_KEY)
-    return { readBack: true, handsFree: true, rate: 0.95, ...(raw ? JSON.parse(raw) : {}) }
-  } catch (_) {
-    return { readBack: true, handsFree: true, rate: 0.95 }
-  }
+/** Just the host, so a long deployment URL does not overflow the row. */
+function hostOf (url) {
+  try { return new URL(url).host } catch { return url }
 }
-
-export function getVoicePrefs () { return readVoicePrefs() }
 
 export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
   const [locked, setLocked] = useState(false)
   const [busy, setBusy] = useState('')
   const [sheet, setSheet] = useState(null)
   const [prefs, setPrefs] = useState(readVoicePrefs)
+  const [sync, setSync] = useState(null)
   const fileRef = useRef(null)
 
   useEffect(() => { isLockSet().then(setLocked) }, [sheet])
 
+  // Re-read when the sync sheet closes, so the row below reflects what was
+  // actually saved rather than what was attempted.
+  useEffect(() => { loadSyncConfig().then(setSync) }, [sheet])
+
+  const syncLabel = !sync
+    ? 'Dekh rahe hain…'
+    : sync.enabled && sync.url
+      ? `Chalu · ${hostOf(sync.url)}`
+      : 'Band hai — khata sirf is phone me hai'
+
   const savePrefs = (next) => {
     setPrefs(next)
-    try { localStorage.setItem(VOICE_PREFS_KEY, JSON.stringify(next)) } catch (_) {}
+    writeVoicePrefs(next)
   }
 
   const hasDemo = ledger.transactions.some((t) => t.source === 'demo')
@@ -253,6 +264,12 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
             style={{ display: 'none' }}
             onChange={(e) => doImport(e.target.files?.[0])}
           />
+          <Row
+            icon={Cloud} tint="var(--char-600)"
+            title="Server sync"
+            sub={syncLabel}
+            onClick={() => setSheet('sync')}
+          />
         </div>
         <div className="notice" style={{ marginTop: 10 }}>
           <Alert />
@@ -288,14 +305,14 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
         <div className="card">
           <Row
             icon={Globe} tint="var(--char-600)"
-            title="Bolkhata 3.0"
+            title="Bolkhata 4.0"
             sub="Voice-first udhaar khata · Saara data is phone me"
             right={<span />}
           />
           <Row
             icon={History} tint="var(--char-600)"
             title="Kaise kaam karta hai"
-            sub="Offline-first, koi server nahi, koi account nahi"
+            sub="Offline-first · Server sync sirf aap chalu karein to"
             onClick={() => setSheet('about')}
           />
         </div>
@@ -308,6 +325,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {sheet === 'pin' && <PinSheet locked={locked} onClose={() => setSheet(null)} onToast={onToast} />}
       {sheet === 'audit' && <AuditSheet ledger={ledger} onClose={() => setSheet(null)} />}
+      {sheet === 'sync' && <SyncSheet ledger={ledger} onClose={() => setSheet(null)} onToast={onToast} />}
       {sheet === 'shop' && <ShopSheet ledger={ledger} onClose={() => setSheet(null)} onToast={onToast} />}
       {sheet === 'about' && <AboutSheet onClose={() => setSheet(null)} />}
     </div>

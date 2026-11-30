@@ -60,3 +60,11 @@ export const History = (p) => (<svg {...s} {...p}><path d="M3 12a9 9 0 1 0 2.6-6
 export const Sparkle = (p) => (<svg {...s} {...p}><path d="M12 3v4M12 17v4M5 12H1M23 12h-4M6.5 6.5 4 4M20 20l-2.5-2.5M6.5 17.5 4 20M20 4l-2.5 2.5" /><circle cx="12" cy="12" r="3" /></svg>)
 export const Copy = (p) => (<svg {...s} {...p}><rect x="9" y="9" width="12" height="12" rx="2" /><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1" /></svg>)
 export const Globe = (p) => (<svg {...s} {...p}><circle cx="12" cy="12" r="9" /><line x1="3" y1="12" x2="21" y2="12" /><path d="M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18z" /></svg>)
+// A cloud with an up-arrow: this is about sending a khata somewhere, and the
+// arrow is what distinguishes it from a weather icon at 20px.
+export const Cloud = (p) => (
+  <svg {...s} {...p}>
+    <path d="M17.5 19a4.5 4.5 0 0 0 .5-8.97A6 6 0 0 0 6.2 9.4A3.8 3.8 0 0 0 6.5 17" />
+    <polyline points="12 21 12 13" /><polyline points="9 16 12 13 15 16" />
+  </svg>
+)
