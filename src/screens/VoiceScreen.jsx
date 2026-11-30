@@ -113,7 +113,7 @@ export default function VoiceScreen ({
               <div className="extract-value">{draft.chosenName || '—'}</div>
             </div>
             <div className="extract-cell">
-              <div className="extract-label">Amount</div>
+              <div className="extract-label">{t(lang, 'amount')}</div>
               <div className="extract-value num">{formatPaise(draft.chosenAmountPaise)}</div>
             </div>
             <div className="extract-cell wide">

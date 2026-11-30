@@ -187,7 +187,7 @@ function DraftCard ({ lang, draft, customers, onChange }) {
       </div>
 
       <div className="field" style={{ marginTop: 12 }}>
-        <label htmlFor={`amt-${draft.key}`}>Amount</label>
+        <label htmlFor={`amt-${draft.key}`}>{t(lang, 'amount')}</label>
         <div className="amount-input">
           <span>₹</span>
           <input

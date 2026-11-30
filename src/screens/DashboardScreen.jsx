@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useNow, longDate, greetKeyFor } from '../lib/clock.js'
 import { formatPaise } from '../data/money.js'
 import { initials, avatarColor, relativeDay, clockTime, weekdayShort } from '../lib/display.js'
 import { t } from '../lib/i18n.js'
@@ -18,10 +18,13 @@ export default function DashboardScreen ({
   lang, shop, summary, customers, recent, series, overdueCount,
   onVoice, onAddEntry, onOpenCustomer, onGoCustomers, onGoActivity, onGoReminders
 }) {
-  const greeting = useMemo(() => greetFor(new Date().getHours(), lang), [lang])
-  const dateLabel = useMemo(() => new Date().toLocaleDateString('en-IN', {
-    weekday: 'long', day: 'numeric', month: 'long'
-  }), [])
+  // A live clock rather than a value fixed at mount: the greeting used to be
+  // keyed on the language alone and the date on nothing, so a counter-top phone
+  // greeted "Suprabhat" at closing time and showed yesterday's date after
+  // midnight. useNow re-renders only when one of those would actually change.
+  const now = useNow()
+  const greeting = greetFor(now.getHours(), lang)
+  const dateLabel = longDate(now, lang)
 
   const owing = customers.filter((c) => c.balancePaise > 0)
   const topDues = owing.slice(0, 4)
@@ -70,7 +73,7 @@ export default function DashboardScreen ({
               </div>
             </div>
             <div className="hero-cell">
-              <div className="hero-cell-label">Aaj</div>
+              <div className="hero-cell-label">{t(lang, 'secToday')}</div>
               <div className="hero-cell-value num">{summary.count}</div>
             </div>
           </div>
@@ -151,7 +154,7 @@ export default function DashboardScreen ({
         <div className="card card-pad">
           <div className="section" style={{ marginBottom: 14 }}>
             <div>
-              <div className="section-eyebrow">Performance</div>
+              <div className="section-eyebrow">{t(lang, 'secPerformance')}</div>
               <h2 style={{ fontSize: 15.5 }}>Pichhle 14 din</h2>
             </div>
             <button className="section-link" onClick={onGoActivity}>Poora<Back style={{ transform: 'rotate(180deg)' }} /></button>
@@ -178,7 +181,7 @@ export default function DashboardScreen ({
         <div className="card card-pad">
           <div className="section" style={{ marginBottom: 12 }}>
             <div>
-              <div className="section-eyebrow">Baaki</div>
+              <div className="section-eyebrow">{t(lang, 'secOutstanding')}</div>
               <h2 style={{ fontSize: 15.5 }}>Sabse zyada udhaar</h2>
             </div>
             {owing.length > 4 && (
@@ -214,7 +217,7 @@ export default function DashboardScreen ({
         <div className="dash-full">
           <div className="section" style={{ marginBottom: 10 }}>
             <div>
-              <div className="section-eyebrow">Activity</div>
+              <div className="section-eyebrow">{t(lang, 'secActivity')}</div>
               <h2 style={{ fontSize: 15.5 }}>Haal ki entries</h2>
             </div>
             {recent.length > 0 && (
@@ -268,7 +271,9 @@ export default function DashboardScreen ({
 }
 
 function greetFor (hour, lang) {
-  const key = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night'
+  // The hour bands live in clock.js so the greeting and the refresh trigger
+  // cannot drift apart: useNow re-renders exactly when this answer changes.
+  const key = greetKeyFor(hour)
   return {
     'hi-IN': { morning: 'Suprabhat', afternoon: 'Namaste', evening: 'Shubh sandhya', night: 'Namaste' },
     'kn-IN': { morning: 'Shubhodaya', afternoon: 'Namaskara', evening: 'Shubh sanje', night: 'Namaskara' },

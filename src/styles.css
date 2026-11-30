@@ -202,7 +202,15 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -.02em; }
   padding: var(--s4) var(--s4) var(--s2);
 }
 
-.brand { display: flex; align-items: center; gap: var(--s3); min-width: 0; flex: 1; }
+.brand {
+  display: flex; align-items: center; gap: var(--s3); flex: 1;
+  /* min-width was 0, which let the name collapse to zero width under
+     pressure from a sibling that would not shrink. The mark is 38px and the
+     gap 12px, so 150px leaves ~100px of name: enough to read "Deepak Kir..."
+     rather than "D...". Children keep min-width: 0 so the ellipsis still
+     works inside this floor. */
+  min-width: 150px;
+}
 
 .brand-mark {
   width: 38px; height: 38px; border-radius: 11px; flex-shrink: 0;
@@ -232,7 +240,14 @@ h1, h2, h3, h4 { margin: 0; font-weight: 700; letter-spacing: -.02em; }
 
 .langs {
   display: flex; background: var(--ivory-200); border-radius: var(--r-full);
-  padding: 3px; gap: 2px; flex-shrink: 0;
+  padding: 3px; gap: 2px;
+  /* Was flex-shrink: 0. That made this the one rigid item in the app bar, so
+     every pixel of pressure landed on .brand -- and the shop's own name is the
+     thing an owner looks for first. Worse, this pill's width depends on how
+     wide each platform renders हिंदी / ಕನ್ನಡ / தமிழ், so on a system with
+     wider Indic font fallbacks it grew and squeezed the name down to an
+     ellipsis or a single letter. It now yields before the name does. */
+  flex-shrink: 1; min-width: 0; overflow: hidden;
 }
 .lang {
   /* 44px tall, not the 32px this was. The pill is hidden below 400px (language
@@ -1077,9 +1092,21 @@ button.setting-row:hover { background: var(--surface-2); }
    Responsive
    ========================================================================== */
 
+/* The app-bar language pill only appears once the row can hold it without
+   crowding the shop name. Below this the full language control still lives in
+   Settings → BHASHA, which is where it belongs on a phone: the header should
+   show whose shop this is, not four language buttons. Raised from 399px after
+   a 400px-wide device showed the name clipped by 136px. */
+@media (max-width: 719px) {
+  .langs { display: none; }
+}
+
 /* small phones — tighten everything a notch */
 @media (max-width: 399px) {
-  .langs { display: none; }
+  /* Below 400px the pill is gone and the app bar holds only the mark, the
+     name and the settings button, so the floor above is no longer needed and
+     would itself start forcing overflow on a 320px screen. */
+  .brand { min-width: 0; }
 }
 
 @media (max-width: 359px) {

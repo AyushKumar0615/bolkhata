@@ -114,14 +114,22 @@ export default function App () {
  * Shell — everything below assumes a loaded, unlocked ledger
  * ------------------------------------------------------------------ */
 
-const VIEW_TITLES = {
-  dashboard: 'Home',
-  voice: 'Bolें',
-  customers: 'Khata',
-  activity: 'Hisaab',
-  reminders: 'Yaad dilana',
-  settings: 'Settings'
-}
+/**
+ * The line under the shop name in the app bar.
+ *
+ * Was a fixed table of English and Hinglish strings, one of which ('Bol' plus
+ * a stray Devanagari matra) was a mojibake that rendered as "Bolें". These now
+ * come from the same i18n table as the navigation, so the header and the tab
+ * bar always agree and a Kannada or Tamil user sees their own script.
+ */
+const viewTitle = (lang, view) => ({
+  dashboard: t(lang, 'tabHome'),
+  voice: t(lang, 'tabBol'),
+  customers: t(lang, 'tabKhata'),
+  activity: t(lang, 'tabHisaab'),
+  reminders: t(lang, 'tabYaad'),
+  settings: t(lang, 'titleSettings')
+})[view] || 'बोलखाता'
 
 function Shell () {
   useLedger()
@@ -514,7 +522,7 @@ function Shell () {
               <button className="icon-btn" onClick={() => setView('dashboard')} aria-label="Back">
                 <Back />
               </button>
-              <div className="brand"><div className="brand-name">Settings</div></div>
+              <div className="brand"><div className="brand-name">{t(lang, 'titleSettings')}</div></div>
             </>
           ) : (
             <>
@@ -522,7 +530,7 @@ function Shell () {
                 <div className="brand-mark" aria-hidden="true">बो</div>
                 <div style={{ minWidth: 0 }}>
                   <div className="brand-name">{ledger.shop?.name}</div>
-                  <div className="brand-sub">{VIEW_TITLES[view] || 'बोलखाता'}</div>
+                  <div className="brand-sub">{viewTitle(lang, view)}</div>
                 </div>
               </div>
               <div className="langs" role="group" aria-label="Language">

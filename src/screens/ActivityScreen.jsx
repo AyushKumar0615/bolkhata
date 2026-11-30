@@ -2,6 +2,7 @@ import { useState, useMemo } from 'react'
 import { formatPaise } from '../data/money.js'
 import { groupByDay, clockTime, weekdayShort, shortDate, initials, avatarColor } from '../lib/display.js'
 import { startOfDay, DAY_MS } from '../data/ledger.js'
+import { t } from '../lib/i18n.js'
 import { TrendBars, Legend, SplitBar, EmptyState } from '../components/ui.jsx'
 import { Search, X, ArrowUp, ArrowDown, FileText, Chart, TrendUp } from '../components/icons.jsx'
 
@@ -32,8 +33,11 @@ export default function ActivityScreen ({ lang, ledger, customers, onOpenCustome
       </div>
 
       <div className="segment">
-        <button aria-pressed={tab === 'history'} onClick={() => setTab('history')}>History</button>
-        <button aria-pressed={tab === 'analytics'} onClick={() => setTab('analytics')}>Analytics</button>
+        {/* data-tab, like data-nav on the destinations: a stable handle so
+            tests and tooling do not select these by their visible label,
+            which changes with the language. */}
+        <button data-tab="history" aria-pressed={tab === 'history'} onClick={() => setTab('history')}>{t(lang, 'tabHistory')}</button>
+        <button data-tab="analytics" aria-pressed={tab === 'analytics'} onClick={() => setTab('analytics')}>{t(lang, 'tabAnalytics')}</button>
       </div>
 
       {tab === 'history'
@@ -225,7 +229,7 @@ function Analytics ({ lang, ledger, onOpenCustomer }) {
       <div className="card card-pad">
         <div className="section" style={{ marginBottom: 14 }}>
           <div>
-            <div className="section-eyebrow">Trend</div>
+            <div className="section-eyebrow">{t(lang, 'secTrend')}</div>
             <h2 style={{ fontSize: 15.5 }}>
               {cfg.bucket === 'day' ? 'Rozana' : cfg.bucket === 'week' ? 'Haftewar' : 'Mahinewar'}
             </h2>

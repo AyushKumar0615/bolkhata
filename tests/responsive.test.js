@@ -208,6 +208,86 @@ for (const id of ['customers', 'activity', 'reminders', 'voice']) {
 check('no console errors while walking every screen', errors, [])
 
 /* ================================================================== *
+ * 2b. The app bar must never starve the shop's own name
+ * ================================================================== */
+
+console.log('\nLayout — app bar')
+
+{
+  // Production bug: at 400px the language pill became visible at 148px wide,
+  // .brand collapsed 283 -> 148px, and the shop name was clipped by 136px --
+  // on a platform with wider Indic font fallbacks, down to a letter or two.
+  const rule = (sel) => {
+    const i = css.indexOf(sel)
+    return i === -1 ? '' : css.slice(i, css.indexOf('}', i))
+  }
+
+  const langs = rule('.langs {')
+  ok('the language pill can give way under pressure', /flex-shrink:\s*1/.test(langs),
+    'it was flex-shrink: 0, which put all the pressure on the shop name')
+  ok('...and is allowed to shrink below its content', /min-width:\s*0/.test(langs))
+
+  const brand = rule('.brand {')
+  const floor = /min-width:\s*(\d+)px/.exec(brand)
+  ok('the brand has a width floor', Boolean(floor), 'min-width was 0, so the name could vanish')
+  ok('...wide enough to show the mark plus some name',
+    floor && Number(floor[1]) >= 120, floor ? floor[1] + 'px' : 'none')
+
+  // The pill is hidden until the row can genuinely hold it.
+  const hideAt = /@media \(max-width:\s*(\d+)px\)\s*\{\s*\.langs\s*\{\s*display:\s*none/.exec(css)
+  ok('the pill is hidden on narrow screens', Boolean(hideAt))
+  ok('...up to a width where the header is actually roomy',
+    hideAt && Number(hideAt[1]) >= 600, hideAt ? 'hidden up to ' + hideAt[1] + 'px' : 'no rule')
+  ok('the floor is lifted again once the pill is gone',
+    /@media \(max-width:\s*399px\)[^}]*\{[^@]*\.brand\s*\{\s*min-width:\s*0/.test(css),
+    'a 150px floor on a 320px screen would itself force overflow')
+
+  ok('the shop name still truncates gracefully rather than wrapping',
+    /\.brand-name\s*\{[^}]*text-overflow:\s*ellipsis/.test(css) &&
+    /\.brand-name\s*\{[^}]*white-space:\s*nowrap/.test(css))
+}
+
+/* ================================================================== *
+ * 3b. The clock behind the greeting and the date
+ * ================================================================== */
+
+console.log('\nClock — greeting and date')
+
+{
+  const { greetKeyFor, stampOf, longDate } = await import('../src/lib/clock.js')
+
+  check('midnight is night', greetKeyFor(0), 'night')
+  check('04:59 is still night', greetKeyFor(4), 'night')
+  check('05:00 turns morning', greetKeyFor(5), 'morning')
+  check('11:59 is still morning', greetKeyFor(11), 'morning')
+  check('12:00 turns afternoon', greetKeyFor(12), 'afternoon')
+  check('16:59 is still afternoon', greetKeyFor(16), 'afternoon')
+  check('17:00 turns evening', greetKeyFor(17), 'evening')
+  check('20:59 is still evening', greetKeyFor(20), 'evening')
+  check('21:00 turns night', greetKeyFor(21), 'night')
+
+  // The stamp is what decides whether a re-render happens at all.
+  const d = (h, day = 30) => new Date(2026, 10, day, h, 0)
+  ok('the stamp is stable inside one band', stampOf(d(17)) === stampOf(d(19)))
+  ok('the stamp changes when the band changes', stampOf(d(16)) !== stampOf(d(17)))
+  ok('the stamp changes across midnight',
+    stampOf(new Date(2026, 10, 30, 23, 59)) !== stampOf(new Date(2026, 11, 1, 0, 0)))
+  ok('a new day with the same band is still a change',
+    stampOf(d(14, 30)) !== stampOf(d(14, 31)))
+
+  // The date must be in the user's own language, not pinned to English.
+  const when = new Date(2026, 10, 30, 18, 39)
+  const hi = longDate(when, 'hi-IN')
+  const en = longDate(when, 'en-IN')
+  ok('the date renders in Devanagari for Hindi', /[\u0900-\u097F]/.test(hi), hi)
+  ok('the date renders in Kannada for Kannada', /[\u0C80-\u0CFF]/.test(longDate(when, 'kn-IN')))
+  ok('the date renders in Tamil for Tamil', /[\u0B80-\u0BFF]/.test(longDate(when, 'ta-IN')))
+  check('English still reads as before', en, 'Monday, 30 November')
+  ok('an unknown locale falls back instead of throwing',
+    typeof longDate(when, 'zz-ZZ') === 'string' && longDate(when, 'zz-ZZ').length > 0)
+}
+
+/* ================================================================== *
  * 4. Labels
  * ================================================================== */
 

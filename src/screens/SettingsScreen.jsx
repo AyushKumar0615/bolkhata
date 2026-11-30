@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { LANGUAGES, ttsSupported, sttSupported } from '../lib/speech.js'
+import { t } from '../lib/i18n.js'
 import {
   exportBackup, backupToBlob, backupFilename, restoreBackup, transactionsToCsv
 } from '../data/backup.js'
@@ -142,7 +143,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {/* language */}
       <div>
-        <div className="list-group-label">Bhasha</div>
+        <div className="list-group-label">{t(lang, 'secLanguage')}</div>
         <div className="card card-pad">
           <div className="segment" style={{ flexWrap: 'wrap' }}>
             {LANGUAGES.map((l) => (
@@ -165,7 +166,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {/* voice */}
       <div>
-        <div className="list-group-label">Awaaz</div>
+        <div className="list-group-label">{t(lang, 'secVoice')}</div>
         <div className="card">
           <div className="setting-row">
             <span className="avatar sm" style={{ background: 'var(--forest-600)' }} aria-hidden="true">
@@ -210,7 +211,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {/* security */}
       <div>
-        <div className="list-group-label">Suraksha</div>
+        <div className="list-group-label">{t(lang, 'secSecurity')}</div>
         <div className="card">
           <Row
             icon={Lock}
@@ -238,7 +239,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {/* data */}
       <div>
-        <div className="list-group-label">Data</div>
+        <div className="list-group-label">{t(lang, 'secData')}</div>
         <div className="card">
           <Row
             icon={Download} tint="var(--forest-700)"
@@ -282,7 +283,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {/* demo */}
       <div>
-        <div className="list-group-label">Demo</div>
+        <div className="list-group-label">{t(lang, 'secDemo')}</div>
         <div className="card">
           <Row
             icon={Info} tint="var(--amber-500)"
@@ -301,7 +302,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
 
       {/* about */}
       <div>
-        <div className="list-group-label">App ke baare me</div>
+        <div className="list-group-label">{t(lang, 'secAbout')}</div>
         <div className="card">
           <Row
             icon={Globe} tint="var(--char-600)"
@@ -326,7 +327,7 @@ export default function SettingsScreen ({ lang, ledger, onLang, onToast }) {
       {sheet === 'pin' && <PinSheet locked={locked} onClose={() => setSheet(null)} onToast={onToast} />}
       {sheet === 'audit' && <AuditSheet ledger={ledger} onClose={() => setSheet(null)} />}
       {sheet === 'sync' && <SyncSheet ledger={ledger} onClose={() => setSheet(null)} onToast={onToast} />}
-      {sheet === 'shop' && <ShopSheet ledger={ledger} onClose={() => setSheet(null)} onToast={onToast} />}
+      {sheet === 'shop' && <ShopSheet lang={lang} ledger={ledger} onClose={() => setSheet(null)} onToast={onToast} />}
       {sheet === 'about' && <AboutSheet onClose={() => setSheet(null)} />}
     </div>
   )
@@ -450,7 +451,7 @@ function AuditSheet ({ ledger, onClose }) {
   )
 }
 
-function ShopSheet ({ ledger, onClose, onToast }) {
+function ShopSheet ({ lang, ledger, onClose, onToast }) {
   const [name, setName] = useState(ledger.shop?.name || '')
   const [owner, setOwner] = useState(ledger.shop?.ownerName || '')
   const [error, setError] = useState('')
@@ -471,7 +472,7 @@ function ShopSheet ({ ledger, onClose, onToast }) {
       footer={
         <>
           <button className="btn btn-outline" onClick={onClose} style={{ flex: '0 0 110px' }}>Rehne dein</button>
-          <button className="btn btn-primary" onClick={save} style={{ flex: 1 }}><Check /> Save</button>
+          <button className="btn btn-primary" onClick={save} style={{ flex: 1 }}><Check /> {t(lang, 'save')}</button>
         </>
       }
     >

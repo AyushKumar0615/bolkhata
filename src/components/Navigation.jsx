@@ -11,9 +11,9 @@ import { t } from '../lib/i18n.js'
  */
 export function navItems (lang) {
   return [
-    { id: 'dashboard', Icon: Home, label: 'Home' },
+    { id: 'dashboard', Icon: Home, label: t(lang, 'tabHome') },
     { id: 'customers', Icon: Book, label: t(lang, 'tabKhata') },
-    { id: 'activity', Icon: Chart, label: 'Hisaab' },
+    { id: 'activity', Icon: Chart, label: t(lang, 'tabHisaab') },
     { id: 'reminders', Icon: Bell, label: t(lang, 'tabYaad') }
   ]
 }
@@ -107,7 +107,7 @@ export function Sidebar ({ lang, view, onView, remindCount, shop }) {
           aria-current={view === 'settings' ? 'page' : undefined}
           onClick={() => onView('settings')}
         >
-          <SettingsIcon /> Settings
+          <SettingsIcon /> {t(lang, 'titleSettings')}
         </button>
       </div>
     </aside>
